@@ -607,7 +607,7 @@ P0 и P1 — подготовительные правки, выполненны
 - [ ] агентный пункт: полный набор — сборка 0/0, тесты, `dotnet format`,
   `check-docs.sh` — один раз tester; `--parse-samples tests/Fixtures` —
   tester по условию; coder — только направленные локальные проверки;
-- [ ] пункт владельца: `--parse-samples samples` и
+- [x] пункт владельца: `--parse-samples samples` и
   `--replay-failed failed_responses` — вне агентной сессии; результат
   в `qa.md` как «проверено владельцем, результат …»; агент эти команды
   не запускает и каталоги `samples/`, `failed_responses/` не создаёт;

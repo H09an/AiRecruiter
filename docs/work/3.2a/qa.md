@@ -408,3 +408,94 @@ dotnet test AiRecruiter.slnx -c Release --no-build --nologo --filter 'FullyQuali
 **Blocking:** нет.
 **Next:** оркестратору — продолжить закрытие шага 7 по артефактам; `review.md`
 обновлён reviewer-ом и не редактировался тестировщиком.
+
+## chore — real-data результат владельца (DoD 3.2a)
+
+**Вердикт: PASS** по карточке и обязательной
+приёмке.
+
+**Профиль:** trivial. HEAD на preflight: `9e7ff09`; в дереве были изменения
+coder в `docs/roadmap.md`, `CHANGELOG.md` и `coder.md`.
+
+### Проверки владельца
+
+Проверено владельцем вне агентной сессии 2026-12-01 на HEAD
+`9e7ff09`:
+
+- **PASS** — команда владельца:
+  ```sh
+  dotnet run --project src/AiRecruiter/AiRecruiter.csproj -c Release \
+    --no-build -- --parse-samples samples
+  ```
+  Результат: 6 образцов, исключений нет. Предупреждения о ненайденных
+  секциях: Responsibilities — 2 образца, KeySkills — 2,
+  Conditions — 1. Владелец подтвердил, что секции отсутствуют на
+  страницах, значения полей корректны; критерий `dotnet-acceptance`
+  соблюдён.
+- **PASS** — команда владельца:
+  ```sh
+  dotnet run --project src/AiRecruiter/AiRecruiter.csproj -c Release \
+    --no-build -- --replay-failed failed_responses
+  ```
+  Результат: 4 ответа OK, оценки 8, 8, 4, 7; FAIL нет — точное совпадение
+  с критерием.
+
+Агент эти команды не запускал; каталоги `samples/` и
+`failed_responses/` не читал и не создавал. Результат записан агрегатами,
+без значений полей, имён файлов и ссылок на вакансии. Пункт владельца
+DoD 3.2a отмечен coder в `docs/roadmap.md` в этом же наборе правок.
+
+### Полная приёмка: команды и фактический результат
+
+- **PASS** — команда сборки:
+  ```sh
+  dotnet build AiRecruiter.slnx -c Release --nologo --no-incremental \
+    -p:TreatWarningsAsErrors=true
+  ```
+  Результат: exit 0; предупреждений 0, ошибок 0.
+- **PASS** — `dotnet test AiRecruiter.slnx -c Release --no-build --nologo`:
+  exit 0; 198 пройдено, 0 не пройдено, 0 пропущено (194 + 4 регрессии,
+  добавленные coder в предшествующем фиксе).
+- **PASS** — `dotnet format AiRecruiter.slnx --verify-no-changes
+  --no-restore`: exit 0; вывода нет.
+- **PASS** — `bash scripts/check-docs.sh`: exit 0; вывода и WARNING нет.
+
+`tests/Fixtures` не запускались: парсер, фикстуры и формат ответа
+GigaChat не менялись. Тесты не обращаются к сети и не вызывают GigaChat.
+
+### Границы и документы
+
+- **PASS** — preflight diff: `docs/roadmap.md` изменён только в чекбоксе
+  пункта владельца (строка 610); остальные пункты DoD и статусы этапов
+  не менялись.
+- **PASS** — `CHANGELOG.md`: одна запись «Документация:» в `[Unreleased]`
+  → `Изменено`; дублирующей записи нет.
+- **PASS** — кроме `qa.md`, изменены только `docs/roadmap.md`,
+  `CHANGELOG.md` и журнал coder `docs/work/3.2a/coder.md`. Код, тесты,
+  конфиги и скрипты не затронуты.
+- **PASS** — `git diff --check` чист; новые ссылки и якоря не добавлены,
+  существующие ссылки в изменённых строках не менялись. Новые строки
+  отчёта укладываются в 80 символов.
+
+**Баг-репорты:** нет; дефектов в проверяемой карточке не
+выявлено.
+
+**Q5 — baseline, задача 2 из 5–10:**
+
+- wall-time по ролям: не передано / не измерено;
+- раунды доработки: не передано / не измерено;
+- повторы из-за лимитов: не передано / не измерено;
+- PASS с первой попытки: да, по факту этого прогона.
+
+**Blocking:** нет по карточке. Статус этапа 3.2a и остальные незакрытые
+пункты DoD не менялись.
+**Next:** оркестратору — принять артефакт и продолжить процесс
+этапа.
+
+### Загружены
+
+- `qa-verification` — real-data результаты записаны как проверенные
+  владельцем; агрегаты без PII; PASS/FAIL, баг-репорты и Q5 отражены.
+- `dotnet-acceptance` — build 0/0, tests 198/0/0, format exit 0,
+  check-docs без WARNING; real-data команды агентом не запускались;
+  fixtures по условию не требовались.
