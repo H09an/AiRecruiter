@@ -217,3 +217,43 @@ preflight (`HEAD 7caf5d1`), границы карточки, append-only decisio
 переписывания фактов, полный `check-docs.sh` rc=0 с 2 WARNING только в
 чужом `review.md`, `git diff --check` чистый; сборка/тесты/формат и
 parse-samples/replay не применимы — код, тесты и парсер не менялись.
+
+## Пост-коммитная фиксация 2026-11-30
+
+Коммит `e7026a8` «chore: согласовать матрицу моделей агентов» закоммичен и
+запушен владельцем; main синхронизирован с origin/main, дерево чистое
+(preflight: `HEAD e7026a8`, `git status --short` пусто). Правка одна: в
+[`docs/decisions.md`](../../decisions.md#L107) у шести записей
+2026-11-30 (reviewer/security модели; free-overrides воркеров;
+orchestrator OpenRouter policy; матрица семи ролей; free-override
+orchestrator tidepool; срок free-overrides) статус
+`сделано после коммита` заменён на `сделано (коммит e7026a8)`; две записи
+со переносом хвоста получили разрыв на строку `e7026a8).`. Содержание
+записей, даты и прочие записи не менялись, новых записей нет; diff —
+ровно 8 строк одного файла. `breakdown.md`, `qa.md`/`review.md`/
+`security.md`, `docs/agents.md`, CHANGELOG (запись уже покрывает
+изменение), roadmap (P2 остаётся in progress), конфиги, код и тесты не
+тронуты; [`coder.md`](coder.md) дополнен этой секцией.
+
+## Приёмка
+
+| Проверка | Результат |
+|---|---|
+| `bash scripts/check-docs.sh` (полный) | rc=0, вывод пустой — 0 WARNING |
+| `git diff --check` | rc=0, пробельных ошибок нет |
+| grep `сделано после коммита` в decisions.md | 0 совпадений; `e7026a8` — 6 совпадений |
+| `git diff --stat` | только `docs/decisions.md` (8+/8-) |
+| Сборка, тесты, формат, parse-samples, replay | не применимы: код и тесты C# не менялись |
+
+## Итог
+
+- Вердикт: PASS; blocking — нет.
+- Next: оркестратору — сводка по P2-1-1-1; roadmap-статус P2 остаётся
+  in progress до решения владельца.
+
+Загружены: `stage-runbook`, `docs-quality`, `dotnet-acceptance` —
+preflight (`HEAD e7026a8`, дерево чистое), границы пост-коммитной правки,
+append-only decisions со сменой только статуса, полный `check-docs.sh`
+rc=0 без WARNING, `git diff --check` чистый, diff только два файла;
+сборка/тесты/формат и parse-samples/replay не применимы — код, тесты и
+парсер не менялись.
