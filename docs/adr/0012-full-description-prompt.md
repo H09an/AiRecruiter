@@ -37,9 +37,9 @@
 Текущее состояние кода:
 
 - ранний выход без сети —
-  [JobAnalyzer.cs:214-227](../../src/AiRecruiter/Analyzers/JobAnalyzer.cs#L214-L227);
+  [JobAnalyzer.cs:247-258](../../src/AiRecruiter/Analyzers/JobAnalyzer.cs#L247-L258);
 - сборка блоков —
-  [JobAnalyzer.cs:476-495](../../src/AiRecruiter/Analyzers/JobAnalyzer.cs#L476-L495).
+  [JobAnalyzer.cs:535-556](../../src/AiRecruiter/Analyzers/JobAnalyzer.cs#L535-L556).
 
 ## Последствия
 

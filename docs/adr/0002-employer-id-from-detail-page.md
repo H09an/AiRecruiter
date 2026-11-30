@@ -26,16 +26,16 @@
 Текущее состояние кода:
 
 - колонка `employer_id` существует в схеме —
-  [VacancyRepository.cs:63-84](../../src/AiRecruiter/Storage/VacancyRepository.cs#L63-L84);
+  [VacancyRepository.cs:64-85](../../src/AiRecruiter/Storage/VacancyRepository.cs#L64-L85);
 - `employer_id` извлекается из ссылки элемента
   `[data-qa='vacancy-company-name']` —
   [HhParser.cs:391](../../src/AiRecruiter/Parsers/HhParser.cs#L391),
   извлечение —
   [HhParser.cs:1576-1603](../../src/AiRecruiter/Parsers/HhParser.cs#L1576-L1603);
 - `Program` передаёт `EmployerId` в записи для `SaveFiltered` и `SaveAnalysis` —
-  [Program.cs:496](../../src/AiRecruiter/Program.cs#L496)
+  [Program.cs:509](../../src/AiRecruiter/Program.cs#L509)
   (`BuildFilteredRecord`) и
-  [Program.cs:527](../../src/AiRecruiter/Program.cs#L527)
+  [Program.cs:540](../../src/AiRecruiter/Program.cs#L540)
   (`BuildAnalysisRecord`); `Upsert` в `Program` не вызывается.
 
 ## Последствия

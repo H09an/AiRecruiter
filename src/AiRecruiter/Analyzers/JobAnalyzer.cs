@@ -9,6 +9,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using AiRecruiter.Models;
+using AiRecruiter.Storage;
 using Microsoft.Extensions.Configuration;
 
 namespace AiRecruiter.Analyzers;
@@ -71,18 +72,25 @@ internal sealed class GigaChatAnalysisDto
     public JsonElement? Scoring { get; set; }
 }
 
+/// <summary>
+/// Данные успешного HTTP-ответа /chat/completions. Model и usage читаются:
+/// их отсутствие даёт NULL, а не ошибку (ADR-0014); Content — сырое
+/// поле message.content.
+/// </summary>
+internal sealed record GigaChatResponsePayload(
+    string? Model,
+    string? Content,
+    long? PromptTokens,
+    long? CompletionTokens,
+    long? TotalTokens);
+
 public sealed class JobAnalyzer
 {
     private static bool? _supportsJsonFormat;
     private static int _jsonFailureCount;
     private static readonly Queue<int> _scoreHistory = new();
-    private static readonly HttpClient _http;
+    private static readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(60) };
     private static readonly JsonSerializerOptions DtoJsonOptions = new() { PropertyNameCaseInsensitive = true };
-
-    static JobAnalyzer()
-    {
-        _http = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
-    }
 
     private readonly string _authKey;
     private readonly string _candidateSummary;
@@ -90,9 +98,20 @@ public sealed class JobAnalyzer
     private readonly double _temperature;
     private readonly double _topP;
     private readonly int _maxTokens;
+    private readonly HttpClient _httpClient;
     private string? _accessToken;
 
     public JobAnalyzer(string apiKey, string candidateSummary, IConfiguration? config = null)
+        : this(apiKey, candidateSummary, config, _http)
+    {
+    }
+
+    /// <summary>
+    /// Конструктор для offline-тестов сетевых веток: клиент подменяется
+    /// HttpMessageHandler без обращения к сети. Production-путь использует
+    /// общий статический HttpClient.
+    /// </summary>
+    internal JobAnalyzer(string apiKey, string candidateSummary, IConfiguration? config, HttpClient httpClient)
     {
         _authKey = apiKey.Trim();
         _candidateSummary = candidateSummary;
@@ -100,6 +119,7 @@ public sealed class JobAnalyzer
         _temperature = ReadDoubleConfig(config, "GigaChat:Temperature", 0.15, 0.0, 2.0);
         _topP = ReadDoubleConfig(config, "GigaChat:TopP", 0.9, 0.0, 1.0);
         _maxTokens = ReadIntConfig(config, "GigaChat:MaxTokens", 1200, 1, 8192);
+        _httpClient = httpClient;
     }
 
     internal string Model => _model;
@@ -204,14 +224,25 @@ public sealed class JobAnalyzer
         };
         oauthRequest.Content = new FormUrlEncodedContent(formData);
 
-        using var oauthResponse = await _http.SendAsync(oauthRequest);
+        using var oauthResponse = await _httpClient.SendAsync(oauthRequest);
         oauthResponse.EnsureSuccessStatusCode();
 
         using var oauthDoc = JsonDocument.Parse(await oauthResponse.Content.ReadAsStringAsync());
         _accessToken = oauthDoc.RootElement.GetProperty("access_token").GetString() ?? string.Empty;
     }
 
-    public async Task<AnalysisResult> AnalyzeVacancyAsync(Vacancy vacancy)
+    public Task<AnalysisResult> AnalyzeVacancyAsync(Vacancy vacancy)
+    {
+        return AnalyzeVacancyAsync(vacancy, onCall: null);
+    }
+
+    /// <summary>
+    /// Анализ вакансии. По каждому логическому вызову GigaChat (анализ, repair)
+    /// вызывает onCall с GigaChatCallResult сразу после того, как стал известен
+    /// исход вызова, — sink может записать строку журнала (ADR-0014). При
+    /// сетевой остановке результат вызова фиксируется до выброса исключения.
+    /// </summary>
+    public async Task<AnalysisResult> AnalyzeVacancyAsync(Vacancy vacancy, Action<GigaChatCallResult>? onCall)
     {
         if (!vacancy.HasDescription && !vacancy.HasStructuredSections)
         {
@@ -229,7 +260,8 @@ public sealed class JobAnalyzer
         await EnsureTokenAsync();
 
         var systemPrompt = BuildSystemPrompt();
-        var userPrompt = BuildUserPrompt(vacancy);
+        var userBuild = BuildUserPromptWithSource(vacancy);
+        var promptVersion = JournalHashes.PromptVersion(systemPrompt);
         var missingSections = new List<string>();
         if (string.IsNullOrWhiteSpace(vacancy.Requirements))
         {
@@ -253,19 +285,39 @@ public sealed class JobAnalyzer
         bool valid = false;
         string? lastRaw = null;
         string? lastFailureReason = null;
+        var candidateHash = JournalHashes.CandidateHash(_candidateSummary);
 
         try
         {
-            var raw = await CallGigaChatAsync(systemPrompt, userPrompt);
-            lastRaw = raw;
+            var analysisCall = await CallGigaChatAsync(
+                LlmCallPurpose.Analysis,
+                callNo: 1,
+                systemPrompt,
+                userBuild.Prompt,
+                userBuild.MainTextSource,
+                promptVersion,
+                candidateHash,
+                onCall);
+            lastRaw = analysisCall.Content;
 
-            if (!TryParseAndValidateDto(raw, out var dto, out var reason) || dto is null)
+            if (lastRaw is null)
+            {
+                // Конверт успешного HTTP-ответа не разобран — раньше это было
+                // исключение разбора: анализ неудачен, repair не запускается.
+                lastFailureReason = "конверт ответа GigaChat не разобран";
+                Logger.Log($"[GigaChat] {lastFailureReason} | {vacancy.Link}");
+                onCall?.Invoke(analysisCall with { Success = false });
+            }
+            else if (!TryParseAndValidateDto(lastRaw, out var dto, out var reason) || dto is null)
             {
                 lastFailureReason = reason;
                 Logger.Log($"[GigaChat] Валидация не прошла: {reason} | {vacancy.Link}");
+                onCall?.Invoke(analysisCall with { Success = false });
             }
             else
             {
+                onCall?.Invoke(analysisCall);
+
                 // Проверка галлюцинации английского — предупреждение, но не отказ
                 if (HasEnglishHallucination(dto.Comment ?? string.Empty, GetVacancyText(vacancy)))
                 {
@@ -309,7 +361,7 @@ public sealed class JobAnalyzer
         {
             // 6.4 — один ретрай с repair-промптом: отдаём сырой ответ модели и просим исправить JSON.
             // Вызов вне try: сетевые ошибки repair доходят до Program как остановка прогона.
-            var repairedDto = await RepairAndParseAsync(lastRaw);
+            var repairedDto = await RepairAndParseAsync(lastRaw, candidateHash, onCall);
             if (repairedDto != null)
             {
                 result = MapDtoToResult(repairedDto);
@@ -385,15 +437,22 @@ public sealed class JobAnalyzer
     }
 
     /// <summary>
-    /// Собирает user-сообщение из отдельных блоков вакансии по правилу полного
-    /// описания (ADR-0012): ≤ 6000 — одним блоком ПОЛНОЕ ОПИСАНИЕ; > 6000 с
-    /// секциями — секции; > 6000 без секций — первые 6000 символов; пусто при
-    /// непустых секциях — секции.
+    /// Собирает только user-сообщение. Совместимая обёртка над
+    /// BuildUserPromptWithSource для существующих тестов.
     /// </summary>
-    internal string BuildUserPrompt(Vacancy vacancy)
+    internal string BuildUserPrompt(Vacancy vacancy) => BuildUserPromptWithSource(vacancy).Prompt;
+
+    /// <summary>
+    /// Собирает user-сообщение из отдельных блоков вакансии по правилу полного
+    /// описания (ADR-0012) и возвращает источник основного текста
+    /// (main_text_source): ПОЛНОЕ ОПИСАНИЕ — description, секции —
+    /// requirements. Для repair вызов не строится здесь — источник NULL.
+    /// </summary>
+    internal (string Prompt, string MainTextSource) BuildUserPromptWithSource(Vacancy vacancy)
     {
         var sb = new StringBuilder();
         var blocks = new List<string>();
+        var mainTextSource = MainTextSource.Description;
 
         var candidateSummaryTruncated = Truncate(_candidateSummary, 4000, "candidate_summary");
         sb.AppendLine("=== КАНДИДАТ (сводка) ===");
@@ -479,6 +538,7 @@ public sealed class JobAnalyzer
         }
         else if (vacancy.HasDescription && vacancy.HasStructuredSections)
         {
+            mainTextSource = MainTextSource.Requirements;
             AppendSectionsBlocks();
             AppendTechStackBlock();
             Logger.Log($"[GigaChat] Description fallback: source=sections | length={vacancy.Description.Length} | {vacancy.Link}");
@@ -490,13 +550,14 @@ public sealed class JobAnalyzer
         }
         else
         {
+            mainTextSource = MainTextSource.Requirements;
             AppendSectionsBlocks();
             AppendTechStackBlock();
         }
 
         sb.AppendLine("Оцени соответствие кандидата вакансии по рубрике. Верни только JSON.");
         Logger.Log($"[GigaChat] UserPrompt blocks: {string.Join(", ", blocks)} | {vacancy.Link}");
-        return sb.ToString();
+        return (sb.ToString(), mainTextSource);
     }
 
 
@@ -534,17 +595,42 @@ public sealed class JobAnalyzer
         }.Where(x => !string.IsNullOrWhiteSpace(x)));
 
     /// <summary>
-    /// Вызывает GigaChat с поддержкой response_format, ретраями и обработкой 401/429/5xx.
+    /// Вызывает GigaChat с поддержкой response_format, ретраями и обработкой
+    /// 401/429/5xx. HttpAttempts считает только POST /chat/completions
+    /// (включая повтор после 400 response_format и таймауты), запрос токена
+    /// не считается; значение 1..3. При неудачной последней попытке и при
+    /// сетевом сбое POST (HttpRequestException: DNS/TLS/обрыв) результат
+    /// вызова фиксируется через onCall до выброса исключения — строка журнала
+    /// появляется и при сетевой остановке прогона (ADR-0014). Сбой OAuth
+    /// после уже сделанного POST (повтор после 401) фиксируется так же; при
+    /// неудаче запроса токена до первого POST вызова для журнала нет.
     /// </summary>
-    private async Task<string> CallGigaChatAsync(string systemPrompt, string userPrompt)
+    private async Task<GigaChatCallResult> CallGigaChatAsync(
+        string purpose,
+        int callNo,
+        string systemPrompt,
+        string userPrompt,
+        string? mainTextSource,
+        string promptVersion,
+        string candidateHash,
+        Action<GigaChatCallResult>? onCall)
     {
         int attempts = 0;
         const int maxAttempts = 3;
 
         while (true)
         {
-            attempts++;
-            await EnsureTokenAsync();
+            try
+            {
+                await EnsureTokenAsync();
+            }
+            catch (Exception ex) when (attempts > 0 && IsRunStoppingException(ex))
+            {
+                // Повторный OAuth после 401, когда POST уже выполнялся:
+                // логический вызов был, строка журнала пишется до остановки.
+                ReportFailedCall(purpose, callNo, userPrompt, mainTextSource, promptVersion, candidateHash, attempts, onCall);
+                throw;
+            }
 
             var messages = new object[]
             {
@@ -573,10 +659,12 @@ public sealed class JobAnalyzer
             chatRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _accessToken);
             chatRequest.Content = new StringContent(requestBody, System.Text.Encoding.UTF8, "application/json");
 
+            attempts++;
+
             HttpResponseMessage response;
             try
             {
-                response = await _http.SendAsync(chatRequest);
+                response = await _httpClient.SendAsync(chatRequest);
             }
             catch (TaskCanceledException)
             {
@@ -585,13 +673,59 @@ public sealed class JobAnalyzer
                     await Task.Delay(1000 * attempts);
                     continue;
                 }
+                ReportFailedCall(purpose, callNo, userPrompt, mainTextSource, promptVersion, candidateHash, attempts, onCall);
+                throw;
+            }
+            catch (HttpRequestException)
+            {
+                // Сетевой сбой POST (DNS/TLS/обрыв): политика повторов не
+                // меняется — вызов фиксируется в журнале до остановки прогона.
+                ReportFailedCall(purpose, callNo, userPrompt, mainTextSource, promptVersion, candidateHash, attempts, onCall);
                 throw;
             }
 
             if (response.IsSuccessStatusCode)
             {
-                using var chatDoc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-                return chatDoc.RootElement.GetProperty("choices")[0].GetProperty("message").GetProperty("content").GetString() ?? string.Empty;
+                var body = await response.Content.ReadAsStringAsync();
+                if (TryParseChatResponse(body, out var payload, out var parseReason))
+                {
+                    return new GigaChatCallResult(
+                        Purpose: purpose,
+                        CallNo: callNo,
+                        Success: true,
+                        RequestModel: _model,
+                        ResponseModel: payload.Model,
+                        Content: payload.Content,
+                        PromptTokens: payload.PromptTokens,
+                        CompletionTokens: payload.CompletionTokens,
+                        TotalTokens: payload.TotalTokens,
+                        HttpAttempts: attempts,
+                        PromptText: userPrompt,
+                        MainTextSource: mainTextSource,
+                        PromptVersion: promptVersion,
+                        CandidateHash: candidateHash);
+                }
+
+                // Раньше это было исключение разбора конверта на успешном
+                // HTTP-ответе: анализ завершался неудачей без repair
+                // (lastRaw оставался null). Сохраняем исход: результат без
+                // содержимого и с Success = false; отчёт даёт вызывающий код.
+                Logger.Log($"[GigaChat] Конверт ответа не разобран: {parseReason}");
+                return new GigaChatCallResult(
+                    Purpose: purpose,
+                    CallNo: callNo,
+                    Success: false,
+                    RequestModel: _model,
+                    ResponseModel: null,
+                    Content: null,
+                    PromptTokens: null,
+                    CompletionTokens: null,
+                    TotalTokens: null,
+                    HttpAttempts: attempts,
+                    PromptText: userPrompt,
+                    MainTextSource: mainTextSource,
+                    PromptVersion: promptVersion,
+                    CandidateHash: candidateHash);
             }
 
             var statusCode = (int)response.StatusCode;
@@ -605,6 +739,7 @@ public sealed class JobAnalyzer
                 {
                     continue;
                 }
+                ReportFailedCall(purpose, callNo, userPrompt, mainTextSource, promptVersion, candidateHash, attempts, onCall);
                 throw new HttpRequestException($"HTTP 401 Unauthorized after {maxAttempts} attempts", null, response.StatusCode);
             }
 
@@ -617,6 +752,7 @@ public sealed class JobAnalyzer
                     await Task.Delay(delay);
                     continue;
                 }
+                ReportFailedCall(purpose, callNo, userPrompt, mainTextSource, promptVersion, candidateHash, attempts, onCall);
                 throw new HttpRequestException($"HTTP {statusCode} after {maxAttempts} attempts: {errorBody}", null, response.StatusCode);
             }
 
@@ -629,12 +765,142 @@ public sealed class JobAnalyzer
                 {
                     continue;
                 }
+                ReportFailedCall(purpose, callNo, userPrompt, mainTextSource, promptVersion, candidateHash, attempts, onCall);
                 throw new HttpRequestException($"HTTP 400 (response_format not supported): {errorBody}", null, response.StatusCode);
             }
 
             // Прочие ошибки — пробрасываем
+            ReportFailedCall(purpose, callNo, userPrompt, mainTextSource, promptVersion, candidateHash, attempts, onCall);
             throw new HttpRequestException($"HTTP {statusCode}: {errorBody}", null, response.StatusCode);
         }
+    }
+
+    /// <summary>
+    /// Фиксирует неудачный логический вызов перед выбросом исключения: у
+    /// неудачного вызова нет содержимого, модели ответа и токенов, Success
+    /// = false; http_attempts — число сделанных POST /chat/completions.
+    /// </summary>
+    private void ReportFailedCall(
+        string purpose,
+        int callNo,
+        string userPrompt,
+        string? mainTextSource,
+        string promptVersion,
+        string candidateHash,
+        int httpAttempts,
+        Action<GigaChatCallResult>? onCall)
+    {
+        onCall?.Invoke(new GigaChatCallResult(
+            Purpose: purpose,
+            CallNo: callNo,
+            Success: false,
+            RequestModel: _model,
+            ResponseModel: null,
+            Content: null,
+            PromptTokens: null,
+            CompletionTokens: null,
+            TotalTokens: null,
+            HttpAttempts: httpAttempts,
+            PromptText: userPrompt,
+            MainTextSource: mainTextSource,
+            PromptVersion: promptVersion,
+            CandidateHash: candidateHash));
+    }
+
+    /// <summary>
+    /// Разбор тела успешного HTTP-ответа chat/completions. Model и usage
+    /// читаются: отсутствие usage (или model, или отдельных токенов) даёт
+    /// NULL, а не ошибку (ADR-0014). False — только если ответ не разобрать
+    /// как вызов: тело не JSON, choices пусты или content отсутствует либо
+    /// не строка; раньше эти случаи падали исключением разбора.
+    /// </summary>
+    internal static bool TryParseChatResponse(string responseBody, out GigaChatResponsePayload payload, out string reason)
+    {
+        payload = new GigaChatResponsePayload(null, null, null, null, null);
+        reason = string.Empty;
+
+        JsonDocument doc;
+        try
+        {
+            doc = JsonDocument.Parse(responseBody);
+        }
+        catch (JsonException)
+        {
+            reason = "тело ответа не является JSON";
+            return false;
+        }
+
+        using (doc)
+        {
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+            {
+                reason = "тело ответа не является JSON-объектом";
+                return false;
+            }
+
+            var model = root.TryGetProperty("model", out var modelElement)
+                && modelElement.ValueKind == JsonValueKind.String
+                ? modelElement.GetString()
+                : null;
+
+            if (!root.TryGetProperty("choices", out var choices)
+                || choices.ValueKind != JsonValueKind.Array
+                || choices.GetArrayLength() == 0)
+            {
+                reason = "choices отсутствуют или пусты";
+                return false;
+            }
+
+            var choice = choices[0];
+            if (choice.ValueKind != JsonValueKind.Object
+                || !choice.TryGetProperty("message", out var message)
+                || message.ValueKind != JsonValueKind.Object
+                || !message.TryGetProperty("content", out var contentElement))
+            {
+                reason = "choices[0].message.content отсутствует";
+                return false;
+            }
+
+            // JSON null — пустая строка, как раньше (GetString() ?? "");
+            // валидацию пустого ответа делает TryParseAndValidateDto.
+            var content = contentElement.ValueKind switch
+            {
+                JsonValueKind.String => contentElement.GetString(),
+                JsonValueKind.Null => string.Empty,
+                _ => null,
+            };
+            if (content is null)
+            {
+                reason = "choices[0].message.content не строка";
+                return false;
+            }
+
+            long? promptTokens = null;
+            long? completionTokens = null;
+            long? totalTokens = null;
+            if (root.TryGetProperty("usage", out var usage) && usage.ValueKind == JsonValueKind.Object)
+            {
+                promptTokens = ReadTokenCount(usage, "prompt_tokens");
+                completionTokens = ReadTokenCount(usage, "completion_tokens");
+                totalTokens = ReadTokenCount(usage, "total_tokens");
+            }
+
+            payload = new GigaChatResponsePayload(model, content, promptTokens, completionTokens, totalTokens);
+            return true;
+        }
+    }
+
+    private static long? ReadTokenCount(JsonElement usage, string propertyName)
+    {
+        if (!usage.TryGetProperty(propertyName, out var element)
+            || element.ValueKind != JsonValueKind.Number
+            || !element.TryGetInt64(out var value))
+        {
+            return null;
+        }
+
+        return value;
     }
 
     /// <summary>
@@ -848,17 +1114,30 @@ public sealed class JobAnalyzer
         return (system, user);
     }
 
-    private async Task<GigaChatAnalysisDto?> RepairAndParseAsync(string rawResponse)
+    private async Task<GigaChatAnalysisDto?> RepairAndParseAsync(string rawResponse, string candidateHash, Action<GigaChatCallResult>? onCall)
     {
         var (systemPrompt, userPrompt) = BuildRepairMessages(rawResponse);
+        var promptVersion = JournalHashes.PromptVersion(systemPrompt);
 
         try
         {
-            var raw = await CallGigaChatAsync(systemPrompt, userPrompt);
-            if (TryParseAndValidateDto(raw, out var dto, out var _))
+            var repairCall = await CallGigaChatAsync(
+                LlmCallPurpose.Repair,
+                callNo: 2,
+                systemPrompt,
+                userPrompt,
+                mainTextSource: null,
+                promptVersion,
+                candidateHash,
+                onCall);
+
+            if (repairCall.Content is not null && TryParseAndValidateDto(repairCall.Content, out var dto, out var _))
             {
+                onCall?.Invoke(repairCall);
                 return dto;
             }
+
+            onCall?.Invoke(repairCall with { Success = false });
             return null;
         }
         catch (Exception ex) when (IsRunStoppingException(ex))

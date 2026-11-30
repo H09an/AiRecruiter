@@ -55,3 +55,53 @@ process.md, без дубля формулировки, CHANGELOG без мет�
 stage-runbook (preflight выполнен, расхождение дерева зафиксировано в
 рисках); dotnet-acceptance (check-docs exit 0 / build 0-0 / test 0 не
 пройдено / format exit 0, все команды и результаты выше).
+
+## chore-p0-p1-status — P0 и P1 переведены в `done`
+
+ID: chore-p0-p1-status. Вердикт: PASS. Blocking: нет. Продуктовый код
+(`src/`, `tests/`) не менялся.
+
+### Изменено
+
+- [docs/roadmap.md:1268](../../roadmap.md#L1268) — P0: статус
+  `in progress` → `done`; основание — коммит «процесс агентов v2»
+  (`ca0a91e`) и правки правил (`9eedbc3`, `44ea58d`) в репозитории, DoD
+  шага закрыт.
+- [docs/roadmap.md:1269](../../roadmap.md#L1269) — P1: статус
+  `planned` → `done`; пилот на шаге 7 этапа 3.2a завершён: артефакты
+  `docs/work/3.2a/` заполнены, шаг 7 прошёл цепочку профилей и принят;
+  закрывается коммитом шага 7.
+- [CHANGELOG.md:79-81](../../../CHANGELOG.md#L79-L81) — запись в
+  `[Unreleased]` / «Изменено» о переводе P0 и P1 в `done`; метки
+  «Документация:» нет, коммит идёт вместе с шагом 7.
+
+Текст P2/P3 и условие worktree не менялись; статусы этапов 3.1–3.6 не
+тронуты.
+
+### Тесты
+
+Тесты не добавлялись и не менялись: продуктовый код не тронут.
+
+### Сборка и приёмка
+
+- `bash scripts/check-docs.sh` — exit 0, без WARNING.
+- `dotnet build AiRecruiter.slnx -c Release --nologo` — сборка успешна,
+  предупреждений 0, ошибок 0.
+- `dotnet test AiRecruiter.slnx -c Release --no-build` — пройдено 198,
+  не пройдено 0, пропущено 0.
+- `dotnet format AiRecruiter.slnx --verify-no-changes --no-restore` —
+  exit 0.
+
+### Риски
+
+- Дерево содержит незакоммиченную работу шага 7 этапа 3.2a; правки
+  только документационные и с ней не конфликтуют. Владельцу — коммит
+  шага 7 вместе с переводом P0/P1 в `done`.
+- Два статуса в roadmap уже отражают факт закрытия DoD; тег этапа
+  ставит владелец, `done` трека от тега продукта не зависит.
+
+Загружены: docs-quality (владение фактом — roadmap, статусы без
+пересказа, CHANGELOG в `[Unreleased]`, строки до 80);
+stage-runbook (preflight: HEAD `e1dab70`, дерево с работой шага 7;
+приёмка и отчёт по порядку этапа); dotnet-acceptance (check-docs,
+build, test, format — результаты выше).

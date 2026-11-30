@@ -25,12 +25,13 @@
 Текущее состояние кода:
 
 - код-дефолт `MaxTokens = 1200` —
-  [JobAnalyzer.cs:102](../../src/AiRecruiter/Analyzers/JobAnalyzer.cs#L102);
+  [JobAnalyzer.cs:121](../../src/AiRecruiter/Analyzers/JobAnalyzer.cs#L121);
   конфигурация переопределяет значение;
 - `appsettings.example.json` —
   [appsettings.example.json](../../appsettings.example.json);
-- поля `usage` и `completion_tokens` из ответа GigaChat не читаются, критерий
-  пересмотра не измеряется.
+- поля `usage` и `completion_tokens` из ответа GigaChat читаются в
+  `GigaChatCallResult` — [GigaChatCallResult.cs](../../src/AiRecruiter/Models/GigaChatCallResult.cs);
+  измерение критерия пересмотра — [roadmap 3.2a, шаг 7](../roadmap.md).
 
 ## Последствия
 
@@ -42,4 +43,5 @@
 
 Что ещё не сделано:
 
-- чтение `usage` / `completion_tokens` и измерение критерия пересмотра.
+- чтение `usage` / `completion_tokens` — сделано в `GigaChatCallResult`;
+  измерение критерия пересмотра по журналу `llm_calls` — шаг 7 этапа 3.2a.

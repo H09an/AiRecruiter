@@ -8,6 +8,41 @@
 <!-- Следующий этап: добавьте записи сюда до тега. -->
 
 ### Добавлено
+- Запись журнала на всех путях (ADR-0014): sink `LlmCallJournal` в `Program`
+  передаётся колбэком в `AnalyzeVacancyAsync` и после каждого логического
+  вызова пишет строку `llm_calls` — включая сетевую остановку прогона
+  (результат фиксируется до исключения); отсутствие описания — вызова нет и
+  строк нет; ошибка записи не меняет исход анализа.
+- Номер попытки в журнале: у анализа — `MAX(attempt_no)+1` по
+  `(link, purpose = analysis)`; repair переиспользует номер попытки своего
+  анализа (`SaveLlmCall` принимает его явно), join анализ↔repair по
+  `(link, attempt_no)` держится.
+- Sink записывает справочные строки по ходу вызова: `prompt_versions`
+  (версия по тексту system-промпта, `kind` = `system` / `repair`) и
+  `candidate_profiles` (полный текст сводки по hash) — через
+  `INSERT OR IGNORE`.
+- `[ИТОГ]` печатает сумму токенов GigaChat за прогон одной строкой
+  (prompt / completion / total, число вызовов); NULL в токен-колонках суммы
+  не меняет.
+- Журнал вызовов GigaChat: таблица `llm_calls` — один логический вызов на
+  строку, ключ `UNIQUE(link, purpose, attempt_no, call_no)`, индексы по `link`
+  и `created_at`; запись — единственная точка `SaveLlmCall` в
+  `VacancyRepository`, `raw_response` обрезается до 65 536 байт UTF-8 без
+  разрыва символа (ADR-0014).
+- Таблицы `prompt_versions` (версии system-промпта) и `candidate_profiles`
+  (сводка кандидата по hash) с записью через `INSERT OR IGNORE`:
+  `SavePromptVersion` / `SaveCandidateProfile`; старые версии промпта не
+  перезаписываются, одна строка на hash сводки.
+- Результат логического вызова `GigaChatCallResult`: содержимое ответа,
+  `request_model` / `response_model`, токены `usage` (отсутствие — NULL, не
+  ошибку), `http_attempts` (только POST /chat/completions, 1..3, запрос
+  токена не входит), `purpose`, `call_no`, `prompt_text`, `main_text_source`
+  и признак успеха; политика `raw_response` — неудачный вызов, `purpose =
+  repair` либо `attempt_no > 1` (ADR-0014).
+- Хэши журнала `JournalHashes`: версия system/repair-промпта и hash сводки
+  кандидата в формате `sha256-<16 hex>` от полного текста.
+- Индекс `vacancies(status, analyzed_at)` для отчётов; `GetPendingSendRetries`
+  сортирует по `analyzed_at` с tie-break по `link`.
 - Колонка `attempts` (`INTEGER NOT NULL DEFAULT 0`) в `vacancies` с аддитивной
   миграцией: старые строки получают 0 и начинают счёт заново.
 - Статус `analysis_abandoned`: ставится после 3 неудачных попыток анализа — в
@@ -41,6 +76,9 @@
   check»).
 
 ### Изменено
+- Трек «Процесс агентов»: P0 и P1 в `docs/roadmap.md` переведены в `done` —
+  коммит «процесс агентов v2» и правки правил в репозитории; пилот на шаге 7
+  этапа 3.2a прошёл цепочку профилей, артефакты `docs/work/3.2a/` заполнены.
 - TDD для профиля risky code-задач: тест из DoD пишется первым
   (red→green), крайние случаи планировщик выводит из контракта и
   перечисляет в карточке; тестировщик проверяет покрытие edge-случаев и
@@ -294,6 +332,13 @@
   модели Координатора уточнён.
 
 ### Исправлено
+- Фикс ревью шага 7 (B1, S1, S2, N1): сетевая ошибка
+  `POST /chat/completions` (`HttpRequestException`) и сбой OAuth после уже
+  сделанного POST фиксируются в `llm_calls` до остановки прогона;
+  `SaveLlmCall` требует явный `attempt_no` для `repair`; при неудаче записи
+  analysis repair не пишется с чужим номером попытки; тест общего
+  `candidate_hash` переименован. Прогресс roadmap приведён к статусу шага 7
+  (S3): следующий — коммит 8.
 - Исключение в цикле анализа больше не остаётся только в логе: не-сетевое
   исключение сохраняет `analysis_failed`, `fail_reason` и `attempts + 1`;
   сетевые ошибки и `401` останавливают прогон без списания попытки.

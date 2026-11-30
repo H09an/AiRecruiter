@@ -25,7 +25,7 @@
 
 - создание таблицы `vacancies`, удаление `meta`, миграция колонок и перевод
   legacy-записей в `analysis_failed` в одной транзакции —
-  [VacancyRepository.cs:57-152](../../src/AiRecruiter/Storage/VacancyRepository.cs#L57-L152);
+  [VacancyRepository.cs:139-215](../../src/AiRecruiter/Storage/VacancyRepository.cs#L139-L215);
 - инициализация хранилища —
   [Program.cs:198-199](../../src/AiRecruiter/Program.cs#L198-L199).
 

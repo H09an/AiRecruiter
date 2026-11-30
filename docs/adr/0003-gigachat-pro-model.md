@@ -23,7 +23,7 @@
 Текущее состояние кода:
 
 - код-дефолт модели — `GigaChat-2-Pro` —
-  [JobAnalyzer.cs:99](../../src/AiRecruiter/Analyzers/JobAnalyzer.cs#L99);
+  [JobAnalyzer.cs:118](../../src/AiRecruiter/Analyzers/JobAnalyzer.cs#L118);
   конфигурация переопределяет значение;
 - `GigaChat-2-Pro` задан в `appsettings.example.json` —
   [appsettings.example.json](../../appsettings.example.json).

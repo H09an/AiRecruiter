@@ -25,9 +25,9 @@
 Текущее состояние кода:
 
 - чтение порога — [Program.cs:201](../../src/AiRecruiter/Program.cs#L201);
-- метка при отправке — [Program.cs:394](../../src/AiRecruiter/Program.cs#L394);
+- метка при отправке — [Program.cs:401](../../src/AiRecruiter/Program.cs#L401);
 - повторная отправка: оценка ниже нового порога переводится в `analyzed_low` —
-  [Program.cs:580-586](../../src/AiRecruiter/Program.cs#L580-L586).
+  [Program.cs:606-612](../../src/AiRecruiter/Program.cs#L606-L612).
 
 ## Последствия
 

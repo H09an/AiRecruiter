@@ -25,11 +25,11 @@
 
 - правило в промпте: не выводить уровень кандидата из общего стажа, использовать
   только явные факты из сводки —
-  [JobAnalyzer.cs:955](../../src/AiRecruiter/Analyzers/JobAnalyzer.cs#L955);
+  [JobAnalyzer.cs:1234](../../src/AiRecruiter/Analyzers/JobAnalyzer.cs#L1234);
 - сводка кандидата передаётся в конструктор строкой —
-  [JobAnalyzer.cs:95-98](../../src/AiRecruiter/Analyzers/JobAnalyzer.cs#L95-L98);
+  [JobAnalyzer.cs:114-117](../../src/AiRecruiter/Analyzers/JobAnalyzer.cs#L114-L117);
 - конструктор анализатора не принимает уровень —
-  [JobAnalyzer.cs:95-103](../../src/AiRecruiter/Analyzers/JobAnalyzer.cs#L95-L103).
+  [JobAnalyzer.cs:104-107](../../src/AiRecruiter/Analyzers/JobAnalyzer.cs#L104-L107).
 
 ## Последствия
 

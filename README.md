@@ -11,7 +11,7 @@ Telegram.
 1. Парсит hh.ru через AngleSharp (без официального API).
 2. Анализирует вакансии через GigaChat с учётом `candidate_summary.md` —
    единственного источника для оценки
-   ([JobAnalyzer.cs:398](src/AiRecruiter/Analyzers/JobAnalyzer.cs#L398)).
+   ([JobAnalyzer.cs:457](src/AiRecruiter/Analyzers/JobAnalyzer.cs#L457)).
 3. Отправляет подходящие вакансии в Telegram с оценкой соответствия.
 
 ## Требования
@@ -100,8 +100,8 @@ Ctrl+C — остановиться после текущей вакансии, 
 |---|---|---|
 | `Search:Query`, `Search:AreaCode` | — | поисковый запрос и регион hh.ru (`113` — Россия, только удалёнка; `4` — Новосибирск, любой формат) |
 | `Contacts:Fio`, `Tg`, `Phone`, `Email` | — | контакты кандидата; все четыре обязательны и проверяются на старте ([Program.cs:113-143](src/AiRecruiter/Program.cs#L113-L143)); в оценке не участвуют ([ADR-0011](docs/adr/0011-contacts-in-cover-letter.md)) |
-| `GigaChat:Model` | `GigaChat-2-Pro` | название модели; код-дефолт совпадает с решением ([JobAnalyzer.cs:99](src/AiRecruiter/Analyzers/JobAnalyzer.cs#L99)), [ADR-0003](docs/adr/0003-gigachat-pro-model.md) |
-| `GigaChat:Temperature` / `TopP` / `MaxTokens` | 0.15 / 0.9 / 1200 | параметры модели; `MaxTokens` код-дефолт 1200 ([JobAnalyzer.cs:102](src/AiRecruiter/Analyzers/JobAnalyzer.cs#L102)), [ADR-0004](docs/adr/0004-max-tokens-1200.md) |
+| `GigaChat:Model` | `GigaChat-2-Pro` | название модели; код-дефолт совпадает с решением ([JobAnalyzer.cs:118](src/AiRecruiter/Analyzers/JobAnalyzer.cs#L118)), [ADR-0003](docs/adr/0003-gigachat-pro-model.md) |
+| `GigaChat:Temperature` / `TopP` / `MaxTokens` | 0.15 / 0.9 / 1200 | параметры модели; `MaxTokens` код-дефолт 1200 ([JobAnalyzer.cs:121](src/AiRecruiter/Analyzers/JobAnalyzer.cs#L121)), [ADR-0004](docs/adr/0004-max-tokens-1200.md) |
 | `HhParser:Thresholds:*` | 5 вакансий; 80 / 80 / 10 / 10 / 10 % | пороги алерта о смене вёрстки hh.ru: `MinVacanciesForAlert`, `RequirementsPercent`, `DescriptionPercent`, `ResponsibilitiesPercent`, `KeySkillsPercent`, `ConditionsPercent` — [Program.cs:213-218](src/AiRecruiter/Program.cs#L213-L218) |
 | `Filters:MinSalary` | `0` | минимальная зарплата в рублях; 0 — фильтр выключен; вакансии без зарплаты и в других валютах проходят |
 | `Filters:ExcludeTitleWords` | `[]` | слова в заголовке, при которых вакансия пропускается до GigaChat |
@@ -227,8 +227,14 @@ dotnet test AiRecruiter.slnx
 - `VacancyStatusTests` — полнота списка статусов, `seen` — legacy.
 - `IsRunStoppingExceptionTests` — сетевые ошибки и таймаут останавливают прогон.
 - `BuildAbandonedLinesTests` — строки `[Abandoned]` в `[ИТОГ]`.
+- `LlmJournalTests` — таблица `llm_calls`, запись, ключ, обрезка
+  `raw_response`, `prompt_versions`, `candidate_profiles`.
+- `JobAnalyzerCallTests` — результат логического вызова: токены, модель,
+  `http_attempts`, политика `raw_response`, хэши.
+- `LlmJournalFlowTests` — запись журнала на всех путях, `attempt_no`,
+  справочные строки, сумма токенов за прогон.
 
-Всего 146 тестов.
+Всего 198 тестов.
 
 ## Разработка
 

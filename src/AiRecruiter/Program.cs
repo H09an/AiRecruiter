@@ -273,6 +273,11 @@ public sealed class Program
 
             var analyzer = new JobAnalyzer(authKey, candidateSummary, config);
 
+            // Sink журнала llm_calls (ADR-0014): каждый логический вызов
+            // анализатора записывается в БД сразу после его завершения,
+            // поэтому строка есть и при сетевой остановке прогона.
+            var llmJournal = new LlmCallJournal(repository, candidateSummary);
+
             using var notifier = new TelegramNotifier(botToken, chatId);
 
             if (warnings.Count > 0)
@@ -339,7 +344,9 @@ public sealed class Program
 
                 try
                 {
-                    AnalysisResult result = await analyzer.AnalyzeVacancyAsync(vacancy);
+                    AnalysisResult result = await analyzer.AnalyzeVacancyAsync(
+                        vacancy,
+                        call => llmJournal.Record(vacancy.Link, call));
 
                     if (result.Score == 0)
                     {
@@ -466,6 +473,12 @@ public sealed class Program
                 Logger.Log($"[ИТОГ] Неудач парсинга JSON за прогон: {jsonFailures}");
             }
 
+            Logger.Log(BuildTokenSummaryLine(
+                llmJournal.PromptTokenSum,
+                llmJournal.CompletionTokenSum,
+                llmJournal.TotalTokenSum,
+                llmJournal.LoggedCalls));
+
             Console.WriteLine("Работа завершена. Нажмите Enter для выхода.");
             Console.ReadLine();
         }
@@ -569,6 +582,19 @@ public sealed class Program
             .ToList();
 
     /// <summary>
+    /// Строка [ИТОГ] о токенах GigaChat за прогон (ADR-0014): суммы по
+    /// записанным вызовам; вызовы без usage (NULL в токен-колонках) не меняют
+    /// сумму. Покрытие тестом.
+    /// </summary>
+    internal static string BuildTokenSummaryLine(
+        long promptTokens,
+        long completionTokens,
+        long totalTokens,
+        int loggedCalls) =>
+        $"[ИТОГ] Токены GigaChat за прогон: prompt={promptTokens}, " +
+        $"completion={completionTokens}, total={totalTokens} (вызовов: {loggedCalls})";
+
+    /// <summary>
     /// Повторная отправка в Telegram из сохранённого результата анализа
     /// (статусы send_failed/analyzed_ok) — без вызова GigaChat.
     /// </summary>
@@ -616,5 +642,160 @@ public sealed class Program
             }
         }
     }
+}
+
+/// <summary>
+/// Sink журнала llm_calls (ADR-0014): Program передаёт Record колбэком в
+/// AnalyzeVacancyAsync, по каждому логическому вызову пишутся справочные
+/// строки prompt_versions / candidate_profiles (INSERT OR IGNORE) и строка
+/// llm_calls. Ошибка записи не меняет исход анализа: причина попадает в лог
+/// приложения без prompt_text и содержимого ответов.
+/// </summary>
+internal sealed class LlmCallJournal
+{
+    private readonly VacancyRepository _repository;
+    private readonly string _candidateSummary;
+
+    /// <summary>
+    /// Номера попыток анализа по link: записываются при успехе записи строки
+    /// анализа и переиспользуются repair-строкой той же попытки (ADR-0014).
+    /// При неудаче записи analysis ключ удаляется: repair не использует ни
+    /// прежнее значение, ни MAX+1 без зафиксированной строки анализа.
+    /// </summary>
+    private readonly Dictionary<string, int> _analysisAttempts = new(StringComparer.Ordinal);
+
+    public LlmCallJournal(VacancyRepository repository, string candidateSummary)
+    {
+        _repository = repository;
+        _candidateSummary = candidateSummary;
+    }
+
+    /// <summary>Сумма prompt-токенов за прогон по записанным вызовам.</summary>
+    public long PromptTokenSum { get; private set; }
+
+    /// <summary>Сумма completion-токенов за прогон по записанным вызовам.</summary>
+    public long CompletionTokenSum { get; private set; }
+
+    /// <summary>Сумма total-токенов за прогон по записанным вызовам.</summary>
+    public long TotalTokenSum { get; private set; }
+
+    /// <summary>Число записанных логических вызовов за прогон.</summary>
+    public int LoggedCalls { get; private set; }
+
+    /// <summary>
+    /// Записывает один логический вызов (анализ, repair). Номер попытки
+    /// (ADR-0014): у анализа — MAX(attempt_no)+1 по (link, purpose =
+    /// analysis), вариант B, его вычисляет SaveLlmCall; repair переиспользует
+    /// номер попытки своего анализа — он берётся только из контекста,
+    /// записанного при успешной вставке analysis текущей попытки, и
+    /// передаётся в SaveLlmCall явно, чтобы join анализ↔repair по
+    /// (link, attempt_no) держался. Если analysis текущей попытки не
+    /// зафиксирован (ошибка записи журнала), repair не пишется вовсе: старое
+    /// значение или MAX+1 без строки analysis дали бы чужую попытку. Для
+    /// политики raw_response номер нужен до вставки: у анализа он берётся из
+    /// GetNextAttemptNo по тому же правилу, для repair — из контекста.
+    /// </summary>
+    public void Record(string link, GigaChatCallResult call)
+    {
+        if (call.Purpose == LlmCallPurpose.Repair && !_analysisAttempts.ContainsKey(link))
+        {
+            Logger.Log("[Журнал] Repair не записан в llm_calls: analysis текущей попытки не зафиксирован.");
+            return;
+        }
+
+        try
+        {
+            SavePromptVersionRow(call);
+            _repository.SaveCandidateProfile(new CandidateProfileRecord(
+                Hash: call.CandidateHash,
+                Text: _candidateSummary));
+
+            int storedAttemptNo;
+            if (call.Purpose == LlmCallPurpose.Repair)
+            {
+                var attemptNo = _analysisAttempts[link];
+                storedAttemptNo = _repository.SaveLlmCall(
+                    BuildLlmCallRecord(link, call, attemptNo),
+                    attemptNo);
+            }
+            else
+            {
+                var attemptNo = _repository.GetNextAttemptNo(link, call.Purpose);
+                storedAttemptNo = _repository.SaveLlmCall(
+                    BuildLlmCallRecord(link, call, attemptNo));
+                if (call.Purpose == LlmCallPurpose.Analysis)
+                {
+                    _analysisAttempts[link] = storedAttemptNo;
+                }
+            }
+
+            // Сумма — по записанным вызовам: NULL в токен-колонках её не меняет.
+            PromptTokenSum += call.PromptTokens ?? 0;
+            CompletionTokenSum += call.CompletionTokens ?? 0;
+            TotalTokenSum += call.TotalTokens ?? 0;
+            LoggedCalls++;
+        }
+        catch (Exception ex)
+        {
+            if (call.Purpose == LlmCallPurpose.Analysis)
+            {
+                // Неудача записи analysis: контекст текущей попытки
+                // инвалидируется, repair не возьмёт номер прежней попытки.
+                _analysisAttempts.Remove(link);
+            }
+            Logger.Log($"[Журнал] Вызов GigaChat не записан в llm_calls: {ex.GetType().Name}: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Строка llm_calls из результата вызова: raw_response по политике
+    /// ADR-0014 требует номер попытки, поэтому он передаётся явно — у
+    /// анализа это MAX+1, у repair номер связанного analysis.
+    /// </summary>
+    private static LlmCallRecord BuildLlmCallRecord(
+        string link,
+        GigaChatCallResult call,
+        int attemptNo) => new(
+            Link: link,
+            CallNo: call.CallNo,
+            Purpose: call.Purpose,
+            PromptVersion: call.PromptVersion,
+            CandidateHash: call.CandidateHash,
+            RequestModel: call.RequestModel,
+            ResponseModel: call.ResponseModel,
+            PromptText: call.PromptText,
+            RawResponse: call.JournalRawResponse(attemptNo),
+            PromptTokens: call.PromptTokens,
+            CompletionTokens: call.CompletionTokens,
+            TotalTokens: call.TotalTokens,
+            HttpAttempts: call.HttpAttempts,
+            MainTextSource: call.MainTextSource);
+
+    /// <summary>
+    /// Версия system-промпта вызова: текст фиксирован для каждого purpose —
+    /// статический промпт рубрики для анализа, статическая инструкция ремонта
+    /// для repair (аргумент BuildRepairMessages влияет только на user-часть);
+    /// иные purpose (letter — шаг 3.3) версии промпта пока не имеют. Версия —
+    /// хэш текста; INSERT OR IGNORE не перезаписывает существующую версию.
+    /// </summary>
+    private void SavePromptVersionRow(GigaChatCallResult call)
+    {
+        if (call.Purpose == LlmCallPurpose.Analysis)
+        {
+            SavePromptVersionRow(PromptVersionKind.System, JobAnalyzer.BuildSystemPrompt());
+        }
+        else if (call.Purpose == LlmCallPurpose.Repair)
+        {
+            SavePromptVersionRow(
+                PromptVersionKind.Repair,
+                JobAnalyzer.BuildRepairMessages(string.Empty).System);
+        }
+    }
+
+    private void SavePromptVersionRow(string kind, string systemPrompt) =>
+        _repository.SavePromptVersion(new PromptVersionRecord(
+            Version: JournalHashes.PromptVersion(systemPrompt),
+            Kind: kind,
+            SystemPrompt: systemPrompt));
 }
 

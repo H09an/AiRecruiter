@@ -152,7 +152,10 @@
 - docs-only: `AGENTS.md` разделён на протокол и журнал решений, журнал
   перенесён в `docs/decisions.md` (ADR-0015) — сделано после коммита 6;
   в девять шагов 3.2a не входит, номера шагов не меняет;
-- следующий — коммит 7; коммиты 7–9 не начаты.
+- коммит 7 — журнал `llm_calls`, `prompt_versions`, `candidate_profiles`,
+  `GigaChatCallResult`, сумма токенов за прогон, политика `raw_response`,
+  `main_text_source` — сделано;
+- следующий — коммит 8; коммиты 8–9 не начаты.
 
 **Цель:** подготовить данные и схему для калибровки, убрать технический долг.
 
@@ -515,7 +518,7 @@ P0 и P1 — подготовительные правки, выполненны
 | 4 | `feat(parser): employer_id, опыт и поля вакансии (этап 3.2a, коммит 4)` | `EmployerId`, белый список `Experience`, поля `experience`/`employment`/`work_format`/`published_at`, статус `new` до анализа, вывод `EmployerId` в `--parse-samples`, фикстуры и тесты | architecture, CHANGELOG | `done` |
 | 5 | `feat(prompt): сводка один раз, полное описание, comment (этап 3.2a, коммит 5)` | чтение сводки в `Program` с валидатором и остановкой без неё, правило полного описания, колонка `description` и политика её хранения, три правила comment, repair (system/user), удаление `НАВЫКИ КАНДИДАТА`, `resume/profile/contacts` из оценщика (чтение и проверка `Contacts:*` в `Program` остаются), мёртвого `vacancyDescription`, флаг 4000, код-дефолты `MaxTokens` 1200 и модели `GigaChat-2-Pro` | architecture, README, AGENTS, CHANGELOG, ADR-0012, ADR-0003, ADR-0004 | `done` |
 | 6 | `feat(storage): attempts и analysis_abandoned (этап 3.2a, коммит 6)` | `attempts`, `SaveFiltered` / `SaveAnalysis` вместо копий `Upsert` (шестая копия из шага 4 закрыта), статусы-константы `VacancyStatus`, `analysis_abandoned`, причина исключения в `fail_reason`, остановка прогона на сетевых ошибках и `401` (ADR-0013), `GetLinksToSkip` по исключению, sweep на старте, `[ИТОГ]` со списком abandoned | architecture, AGENTS, README, CHANGELOG, ADR-0013 | `done` |
-| 7 | `feat(storage): журнал llm_calls (этап 3.2a, коммит 7)` | `llm_calls`, `prompt_versions`, `candidate_profiles`, `GigaChatCallResult` (токены, модель, `http_attempts`), сумма токенов за прогон, политика `raw_response`, `main_text_source` | architecture, CHANGELOG, ADR о журнале | `planned` |
+| 7 | `feat(storage): журнал llm_calls (этап 3.2a, коммит 7)` | `llm_calls`, `prompt_versions`, `candidate_profiles`, `GigaChatCallResult` (токены, модель, `http_attempts`), сумма токенов за прогон, политика `raw_response`, `main_text_source` | architecture, CHANGELOG, ADR о журнале | `done` |
 | 8 | `feat(telegram): новый вид и лимит 4096 (этап 3.2a, коммит 8)` | новые строки, пустые поля, экранирование, второе сообщение, поля в retry; `SendAndRecord` вместо двух копий отправки; типизированный `PendingSend` вместо dynamic | architecture, CHANGELOG | `planned` |
 | 9 | `chore: финальная сверка и приёмка 3.2a (этап 3.2a, коммит 9)` | тесты на текущие словоформы заголовков и ложные срабатывания, сверка README/AGENTS/CHANGELOG/architecture, полная приёмка. Детали — ниже | README, AGENTS, architecture, CHANGELOG | `planned` |
 
@@ -567,10 +570,10 @@ P0 и P1 — подготовительные правки, выполненны
 - [x] при отсутствии или пустом `candidate_summary.md` программа останавливается
   на старте с ошибкой; парсинга и отправки нет (валидатор покрыт тестом; вызов
   до парсинга — по коду);
-- [ ] `llm_calls` пишется на каждый логический вызов; `attempt_no`, `call_no`,
+- [x] `llm_calls` пишется на каждый логический вызов; `attempt_no`, `call_no`,
   `http_attempts` корректны; `purpose` заполнен; `raw_response` — только для
   неудачных, брошенных и повторных вызовов, не длиннее 64 КБ;
-- [ ] `prompt_versions` вставляется по хэшу с `kind`, старые версии не
+- [x] `prompt_versions` вставляется по хэшу с `kind`, старые версии не
   перезаписываются; `candidate_profiles` хранит одну строку на hash;
 - [x] `attempts` увеличивается при сохранении результата и не сбрасывается
   `Upsert` / `SetStatus`; транзитного `analyzing` нет; при исключении пишется
@@ -1262,8 +1265,8 @@ handoff через артефакты. Не этап продукта; стат�
 
 | Шаг | Что входит | DoD | Статус |
 |---|---|---|---|
-| P0 | коммит «процесс агентов v2»: 7 конфигов `.opencode/agents/`, скиллы `orchestration`, `task-decomposition`, `qa-verification`, `security-audit`, глобальные права на PII, канон документов (`docs/agents.md`, `docs/process.md`, `docs/documentation.md`, `docs/work/_template.md`), сокращение AGENTS, лимиты строк в `check-docs.sh`, ADR-0016 | файлы на месте; `check-docs.sh` без WARNING; сборка, тесты, формат без ошибок; структурная проверка конфигов пройдена | `in progress` |
-| P1 | пилот процесса на шаге 7 этапа 3.2a (журнал `llm_calls`) | шаг 7 прошёл через цепочку профилей; артефакты `docs/work/3.2a/` заполнены; отчёт оркестратора по DoD | `planned` |
+| P0 | коммит «процесс агентов v2»: 7 конфигов `.opencode/agents/`, скиллы `orchestration`, `task-decomposition`, `qa-verification`, `security-audit`, глобальные права на PII, канон документов (`docs/agents.md`, `docs/process.md`, `docs/documentation.md`, `docs/work/_template.md`), сокращение AGENTS, лимиты строк в `check-docs.sh`, ADR-0016 | файлы на месте; `check-docs.sh` без WARNING; сборка, тесты, формат без ошибок; структурная проверка конфигов пройдена | `done` |
+| P1 | пилот процесса на шаге 7 этапа 3.2a (журнал `llm_calls`) | шаг 7 прошёл через цепочку профилей; артефакты `docs/work/3.2a/` заполнены; отчёт оркестратора по DoD | `done` |
 | P2 | настройка по итогам пилота: правки процесса, конфигов и скиллов (включая приведение прежних ролей в скиллах к ростеру) | расхождения устранены, изменения зафиксированы в docs и `docs/decisions.md` | `planned` |
 | P3 | параллельные reviewer + security и замер | замер шагов и времени последовательного и параллельного запуска; решение о параллельности зафиксировано | `planned` |
 

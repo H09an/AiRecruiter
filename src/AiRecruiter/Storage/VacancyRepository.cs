@@ -1,4 +1,6 @@
+using System.Data;
 using System.Globalization;
+using System.Text;
 using Dapper;
 using Microsoft.Data.Sqlite;
 
@@ -31,6 +33,83 @@ internal sealed record VacancyRecord(
     string? Description = null);
 
 /// <summary>
+/// Строка журнала llm_calls: один логический вызов GigaChat (см. ADR-0014).
+/// AttemptNo в записи не передаётся: для analysis и иных purpose журнальный
+/// номер MAX(attempt_no)+1 по (link, purpose) вычисляет SaveLlmCall в одной
+/// транзакции со вставкой; для repair номер попытки анализа передаётся
+/// вторым аргументом SaveLlmCall. vacancies.attempts не читается и не
+/// меняется. CreatedAt проставляется в момент записи.
+/// </summary>
+internal sealed record LlmCallRecord(
+    string Link,
+    int CallNo,
+    string Purpose,
+    string PromptVersion,
+    string CandidateHash,
+    string RequestModel,
+    string? ResponseModel,
+    string? PromptText,
+    string? RawResponse,
+    long? PromptTokens,
+    long? CompletionTokens,
+    long? TotalTokens,
+    int HttpAttempts,
+    string? MainTextSource);
+
+/// <summary>
+/// Версия system-промпта для prompt_versions. Version — sha256-<16 hex> от
+/// текста; вставка INSERT OR IGNORE, существующие версии не перезаписываются.
+/// </summary>
+internal sealed record PromptVersionRecord(
+    string Version,
+    string Kind,
+    string SystemPrompt);
+
+/// <summary>
+/// Сводка кандидата для candidate_profiles. Hash — sha256 от полного текста
+/// candidate_summary.md; вставка INSERT OR IGNORE, одна строка на hash.
+/// </summary>
+internal sealed record CandidateProfileRecord(
+    string Hash,
+    string Text);
+
+/// <summary>Константы значений purpose таблицы llm_calls.</summary>
+internal static class LlmCallPurpose
+{
+    /// <summary>Основной анализ вакансии.</summary>
+    public const string Analysis = "analysis";
+
+    /// <summary>Повторный вызов с инструкцией ремонта JSON.</summary>
+    public const string Repair = "repair";
+
+    /// <summary>Сопроводительное письмо; запись появляется с шага 3.3.</summary>
+    public const string Letter = "letter";
+}
+
+/// <summary>Константы значений kind таблицы prompt_versions.</summary>
+internal static class PromptVersionKind
+{
+    /// <summary>Базовый system-промпт анализа.</summary>
+    public const string System = "system";
+
+    /// <summary>System-промпт с инструкцией ремонта JSON.</summary>
+    public const string Repair = "repair";
+
+    /// <summary>System-промпт письма; появляется с шага 3.3.</summary>
+    public const string Letter = "letter";
+}
+
+/// <summary>Константы значений main_text_source таблицы llm_calls (ADR-0012).</summary>
+internal static class MainTextSource
+{
+    /// <summary>Блок ПОЛНОЕ ОПИСАНИЕ собран из description.</summary>
+    public const string Description = "description";
+
+    /// <summary>Блоки собраны из секций requirements.</summary>
+    public const string Requirements = "requirements";
+}
+
+/// <summary>
 /// Хранилище состояния вакансий в SQLite (vacancies.db). Соединение открывается
 /// на каждую операцию; повторная обработка существующей ссылки запрещена —
 /// GetAllLinks возвращает ВСЕ строки, включая filtered_*.
@@ -42,6 +121,9 @@ internal sealed class VacancyRepository
 
     /// <summary>Число неудачных попыток анализа, после которых ставится analysis_abandoned.</summary>
     internal const int MaxAnalysisAttempts = 3;
+
+    /// <summary>Лимит raw_response в llm_calls, байты UTF-8 (64 КБ).</summary>
+    internal const int RawResponseMaxBytes = 65536;
 
     private readonly string _connectionString;
 
@@ -147,6 +229,46 @@ internal sealed class VacancyRepository
                 AnalysisFailed = VacancyStatus.AnalysisFailed,
             },
             transaction: transaction);
+
+        // Журнал вызовов GigaChat и справочные таблицы (ADR-0014): DDL в той же
+        // транзакции, что и схема vacancies; повторный вызов ничего не меняет.
+        connection.Execute("""
+            CREATE TABLE IF NOT EXISTS llm_calls (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                link TEXT NOT NULL,
+                attempt_no INTEGER NOT NULL,
+                call_no INTEGER NOT NULL,
+                purpose TEXT NOT NULL,
+                prompt_version TEXT NOT NULL,
+                candidate_hash TEXT NOT NULL,
+                request_model TEXT NOT NULL,
+                response_model TEXT,
+                prompt_text TEXT,
+                raw_response TEXT,
+                prompt_tokens INTEGER,
+                completion_tokens INTEGER,
+                total_tokens INTEGER,
+                http_attempts INTEGER NOT NULL,
+                main_text_source TEXT,
+                created_at TEXT NOT NULL,
+                UNIQUE(link, purpose, attempt_no, call_no)
+            );
+            CREATE INDEX IF NOT EXISTS idx_llm_calls_link ON llm_calls(link);
+            CREATE INDEX IF NOT EXISTS idx_llm_calls_created_at ON llm_calls(created_at);
+            CREATE TABLE IF NOT EXISTS prompt_versions (
+                version TEXT PRIMARY KEY,
+                kind TEXT NOT NULL,
+                system_prompt TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS candidate_profiles (
+                hash TEXT PRIMARY KEY,
+                text TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_vacancies_status_analyzed_at
+                ON vacancies(status, analyzed_at);
+            """, transaction: transaction);
 
         transaction.Commit();
     }
@@ -380,7 +502,7 @@ internal sealed class VacancyRepository
             WHERE status IN (@SendFailed, @AnalyzedOk)
               AND score IS NOT NULL
               AND comment IS NOT NULL AND TRIM(comment) <> ''
-            ORDER BY analyzed_at
+            ORDER BY analyzed_at, link
             """,
             new
             {
@@ -403,4 +525,178 @@ internal sealed class VacancyRepository
             CoverLetter: (string?)row.cover_letter,
             TechStack: (string?)row.tech_stack)).AsList();
     }
+
+    /// <summary>
+    /// Единственная точка записи вызова в llm_calls. Для analysis и иных
+    /// purpose журнальный attempt_no вычисляется как MAX(attempt_no)+1 по
+    /// (link, purpose) (ADR-0014, вариант B) в той же транзакции со вставкой:
+    /// vacancies.attempts не читается и не меняется. Для repair attemptNo
+    /// обязателен: это номер попытки анализа, к которой относится repair
+    /// (ADR-0014); repair переиспользует номер своего analysis, независимый
+    /// MAX+1 по (link, purpose = repair) недопустим — отсутствие номера даёт
+    /// ArgumentException. raw_response обрезается до RawResponseMaxBytes байт
+    /// UTF-8 без разрыва символа. Возвращает attempt_no записанной строки.
+    /// </summary>
+    public int SaveLlmCall(LlmCallRecord record, int? attemptNo = null)
+    {
+        if (attemptNo is null && record.Purpose == LlmCallPurpose.Repair)
+        {
+            throw new ArgumentException(
+                "Для purpose = repair attemptNo обязателен: repair переиспользует номер попытки своего analysis (ADR-0014).",
+                nameof(attemptNo));
+        }
+
+        using var connection = new SqliteConnection(_connectionString);
+        connection.Open();
+        using var transaction = connection.BeginTransaction();
+        var stored = attemptNo
+            ?? NextAttemptNo(connection, transaction, record.Link, record.Purpose) + 1;
+
+        connection.Execute(
+            """
+            INSERT INTO llm_calls
+                (link, attempt_no, call_no, purpose, prompt_version, candidate_hash,
+                 request_model, response_model, prompt_text, raw_response,
+                 prompt_tokens, completion_tokens, total_tokens, http_attempts,
+                 main_text_source, created_at)
+            VALUES
+                (@Link, @AttemptNo, @CallNo, @Purpose, @PromptVersion, @CandidateHash,
+                 @RequestModel, @ResponseModel, @PromptText, @RawResponse,
+                 @PromptTokens, @CompletionTokens, @TotalTokens, @HttpAttempts,
+                 @MainTextSource, @CreatedAt)
+            """,
+            new
+            {
+                record.Link,
+                AttemptNo = stored,
+                record.CallNo,
+                record.Purpose,
+                record.PromptVersion,
+                record.CandidateHash,
+                record.RequestModel,
+                record.ResponseModel,
+                record.PromptText,
+                RawResponse = TruncateUtf8Bytes(record.RawResponse, RawResponseMaxBytes),
+                record.PromptTokens,
+                record.CompletionTokens,
+                record.TotalTokens,
+                record.HttpAttempts,
+                record.MainTextSource,
+                CreatedAt = UtcNow(),
+            },
+            transaction);
+
+        transaction.Commit();
+        return (int)stored;
+    }
+
+    /// <summary>
+    /// Счётчик попыток по (link, purpose) из llm_calls: MAX(attempt_no)+1
+    /// (ADR-0014, вариант B); по purpose = analysis определяет номер
+    /// следующей попытки анализа, vacancies.attempts не используется. Номер
+    /// repair-строки этим методом не вычисляется: repair переиспользует
+    /// номер попытки своего анализа. Для ссылок и purpose, которых ещё нет
+    /// в журнале, возвращает 1.
+    /// </summary>
+    public int GetNextAttemptNo(string link, string purpose)
+    {
+        using var connection = new SqliteConnection(_connectionString);
+        connection.Open();
+        return (int)NextAttemptNo(connection, null, link, purpose) + 1;
+    }
+
+    /// <summary>
+    /// Записывает версию system-промпта в prompt_versions через INSERT OR
+    /// IGNORE: существующая версия (по version) не перезаписывается — текст
+    /// и kind старой версии неизменны. Возвращает true, если строка вставлена.
+    /// </summary>
+    public bool SavePromptVersion(PromptVersionRecord record)
+    {
+        using var connection = new SqliteConnection(_connectionString);
+        connection.Open();
+        var inserted = connection.Execute(
+            """
+            INSERT OR IGNORE INTO prompt_versions (version, kind, system_prompt, created_at)
+            VALUES (@Version, @Kind, @SystemPrompt, @CreatedAt)
+            """,
+            new
+            {
+                record.Version,
+                record.Kind,
+                record.SystemPrompt,
+                CreatedAt = UtcNow(),
+            });
+
+        return inserted > 0;
+    }
+
+    /// <summary>
+    /// Записывает сводку кандидата в candidate_profiles через INSERT OR IGNORE:
+    /// одна строка на hash; при сводке с уже известным hash текст не
+    /// обновляется. Возвращает true, если строка вставлена.
+    /// </summary>
+    public bool SaveCandidateProfile(CandidateProfileRecord record)
+    {
+        using var connection = new SqliteConnection(_connectionString);
+        connection.Open();
+        var inserted = connection.Execute(
+            """
+            INSERT OR IGNORE INTO candidate_profiles (hash, text, created_at)
+            VALUES (@Hash, @Text, @CreatedAt)
+            """,
+            new
+            {
+                record.Hash,
+                record.Text,
+                CreatedAt = UtcNow(),
+            });
+
+        return inserted > 0;
+    }
+
+    /// <summary>
+    /// MAX(attempt_no) по (link, purpose) из llm_calls; без строк — 0.
+    /// Внутри SaveLlmCall вызывается в транзакции со вставкой, чтобы номер
+    /// был согласован с уже записанными строками.
+    /// </summary>
+    private static long NextAttemptNo(
+        SqliteConnection connection,
+        IDbTransaction? transaction,
+        string link,
+        string purpose)
+    {
+        return connection.ExecuteScalar<long?>(
+            "SELECT MAX(attempt_no) FROM llm_calls WHERE link = @link AND purpose = @purpose",
+            new { link, purpose },
+            transaction) ?? 0;
+    }
+
+    /// <summary>
+    /// Обрезает строку до maxBytes байт UTF-8 без разрыва символа: граница
+    /// сдвигается назад до байта, не являющегося продолжением (10xxxxxx), —
+    /// декодируемый префикс остаётся валидным UTF-8.
+    /// </summary>
+    private static string? TruncateUtf8Bytes(string? text, int maxBytes)
+    {
+        if (text is null)
+        {
+            return null;
+        }
+
+        if (Encoding.UTF8.GetByteCount(text) <= maxBytes)
+        {
+            return text;
+        }
+
+        var bytes = Encoding.UTF8.GetBytes(text);
+        var cut = maxBytes;
+        while (cut > 0 && (bytes[cut] & 0xC0) == 0x80)
+        {
+            cut--;
+        }
+
+        return Encoding.UTF8.GetString(bytes, 0, cut);
+    }
+
+    private static string UtcNow() => DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture);
 }

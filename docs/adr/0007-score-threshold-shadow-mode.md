@@ -26,9 +26,9 @@
 
 - чтение порога — [Program.cs:201](../../src/AiRecruiter/Program.cs#L201);
 - оценка ниже порога → статус `analyzed_low`, в Telegram не отправляется —
-  [Program.cs:362-378](../../src/AiRecruiter/Program.cs#L362-L378);
+  [Program.cs:369-385](../../src/AiRecruiter/Program.cs#L369-L385);
 - оценка не ниже порога → статус `analyzed_ok` и отправка —
-  [Program.cs:380-405](../../src/AiRecruiter/Program.cs#L380-L405).
+  [Program.cs:387-412](../../src/AiRecruiter/Program.cs#L387-L412).
 
 ## Последствия
 
