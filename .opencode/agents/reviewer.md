@@ -1,7 +1,7 @@
 ---
 description: "Ревьюер AiRecruiter: read-only разбор diff, результат в docs/work/<этап>/review.md."
 mode: subagent
-model: opencode-go/kimi-k3.1-pro#high
+model: opencode-go/claude-haiku-5-5#high
 steps: 20
 permissions:
   - action: edit

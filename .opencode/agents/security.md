@@ -1,7 +1,7 @@
 ---
 description: "Аудитор безопасности AiRecruiter: read-only аудит по модели угроз, результат в docs/work/<этап>/security.md."
 mode: subagent
-model: opencode-go/grok-4.7#xhigh
+model: opencode-go/qwen3.8-flash#xhigh
 steps: 25
 permissions:
   - action: edit

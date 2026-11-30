@@ -96,3 +96,64 @@
   оркестратором по разовому разрешению владельца. Почему: исключение на
   конкретную операцию, базовое правило «git выполняет владелец»
   сохраняется. Статус: сделано.
+- 2026-11-30 — reviewer переведён на `opencode-go/claude-haiku-5-5#high`,
+  security — на `opencode-go/qwen3.8-flash#xhigh`; tester остаётся на
+  `opencode-go/gpt-6-luna#high`. Почему: модели и уровни доступны в каталоге
+  OpenCode Go, три проверяющих — три разных семейства; расход и качество
+  проверяет пилот. orchestrator, planner, coder и coder-deep не менялись.
+  Возврат к `opencode-go/kimi-k3.1-pro#high` и
+  `opencode-go/grok-4.7#xhigh` — отдельным решением владельца по триггерам
+  карточки `P2-1-1-1` (недоступность модели, пропуск critical/high в аудите,
+  пропуск blocking в ревью, падение качества). Статус: сделано после
+  коммита.
+- 2026-11-30 — временные free-overrides на запуск для всех вызываемых
+  воркеров при лимите OpenCode Go действуют по составу карточки `P2-1-1-1` и
+  уточняют запись выше о free-overrides: planner и coder-deep —
+  `opencode/deepseek-v4.1-flash-free#max`, coder —
+  `opencode/deepseek-v4.1-flash-free#high`, tester — `opencode/beam-free#high`,
+  reviewer — `opencode/seaglass-alpha-free#high`, security —
+  `opencode/nemotron-3.5-super-vl-free#high`. Почему: лимит Go блокирует
+  работу. Границы: только запуск, модель передаётся на запуск; конфиг
+  orchestrator не меняется, постоянные конфиги ролей не подменяются, кроме
+  reviewer и security — они переведены на штатные модели. Срок — до снятия
+  лимита, затем возврат к штатным моделям; недоступная free-модель —
+  остановка и вопрос владельцу. Статус: сделано после коммита.
+- 2026-11-30 — orchestrator остаётся на OpenCode Go с моделью
+  `opencode-go/qwen4-max#high`; это постоянная модель по умолчанию.
+  OpenRouter для orchestrator — только платный запасной вариант: отдельное
+  явное разрешение владельца на конкретное переключение, временно, затем
+  возврат на OpenCode Go. Автоматический и бесплатный fallback для
+  orchestrator запрещены; конкретный платный ID OpenRouter и цена не
+  выбраны. Почему: предсказуемость и ограничение расходов; уточнение
+  владельца к карточке `P2-1-1-1`. Конфиг
+  `.opencode/agents/orchestrator.md` не менялся. Статус: сделано после
+  коммита.
+- 2026-11-30 — владелец утвердил матрицу постоянных моделей всех семи
+  ролей: orchestrator — `opencode-go/qwen4-max#high`, planner —
+  `openrouter/deepseek/deepseek-v4.1-flash-1017#max`, coder —
+  `opencode-go/glm-5.3-flash#high`, coder-deep —
+  `opencode-go/glm-5.3-flash#max`, tester — `opencode-go/gpt-6-luna#high`,
+  reviewer — `opencode-go/claude-haiku-5-5#high`, security —
+  `opencode-go/qwen3.8-flash#xhigh`. reviewer и security уже переведены в
+  конфигах; остальные постоянные конфиги совпадают с матрицей и не
+  меняются. OpenRouter-вариант orchestrator пока не утверждён и не
+  используется до отдельного будущего решения владельца; при таком решении
+  фактические переключение и возврат выполняет владелец, агент provider и
+  конфиг не меняет. Карточка `P2-1-1-1`. Статус: сделано после коммита.
+- 2026-11-30 — free-override orchestrator
+  `opencode/tidepool-alpha-free#high` — только новая сессия при блокировке
+  OpenCode Go; текущая primary-сессия не переключается, конфиг
+  `.opencode/agents/orchestrator.md` не меняется. Free-overrides —
+  запуск/сессия, а не fallback: автоматического переключения нет,
+  недоступный override — остановка и вопрос владельцу без тихой подмены
+  модели или провайдера. Возврат — новая primary-сессия на
+  `opencode-go/qwen4-max#high`, free-сессия закрывается. Карточка
+  `P2-1-1-1`. Статус: сделано после коммита.
+- 2026-11-30 — срок free-overrides: разрешение действует только на текущее
+  продолжение P2 и отменяет широкое «срок — до снятия лимита» из записи
+  выше; та запись append-only не переписывается, эта имеет приоритет как
+  более поздняя. Текущий запуск planner выполняется на штатной модели
+  `openrouter/deepseek/deepseek-v4.1-flash-1017#max`; free-override
+  planner в этом запуске не применялся. Planner — штатный пользователь
+  OpenRouter, его ключ и провайдер не меняются. Карточка `P2-1-1-1`.
+  Статус: сделано после коммита.

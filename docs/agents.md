@@ -15,8 +15,8 @@
 | coder | subagent | `opencode-go/glm-5.3-flash#high` | 40 | `docs/work/<этап>/coder.md` |
 | coder-deep | subagent | `opencode-go/glm-5.3-flash#max` | 60 | `docs/work/<этап>/coder.md` |
 | tester | subagent | `opencode-go/gpt-6-luna#high` | 30 | `docs/work/<этап>/qa.md` |
-| reviewer | subagent | `opencode-go/kimi-k3.1-pro#high` | 20 | `docs/work/<этап>/review.md` |
-| security | subagent | `opencode-go/grok-4.7#xhigh` | 25 | `docs/work/<этап>/security.md` |
+| reviewer | subagent | `opencode-go/claude-haiku-5-5#high` | 20 | `docs/work/<этап>/review.md` |
+| security | subagent | `opencode-go/qwen3.8-flash#xhigh` | 25 | `docs/work/<этап>/security.md` |
 
 `explore` — встроенный read-only поиск, вызывается оркестратором; своего
 артефакта не имеет.
@@ -36,14 +36,22 @@
 - reviewer: ревью diff — ещё одна независимая модель, уровень high.
 - security: модель угроз и поиск неочевидных утечек — уровень xhigh.
 
+Три проверяющих — три разных семейства на одном провайдере OpenCode Go
+(tester — OpenAI, reviewer — Anthropic, security — Qwen); уровни под задачу
+роли, качество проверяет пилот — итог в [`docs/decisions.md`](decisions.md).
+
 Правило: одна модель — одна роль, кроме coder/coder-deep (одна модель,
 разные уровни и лимиты). Смена модели или уровня — только решением
 владельца; температура не используется, варианты задаются суффиксом
 `#уровень` в поле `model`. Модель primary задаётся при старте сессии;
 конфиг оркестратора — дефолт, а не принудительная замена.
 
-Ключ OpenRouter — только планировщик. Прокси задаётся переменными
-окружения `HTTPS_PROXY` / `HTTP_PROXY` / `NO_PROXY`; адрес и учётные данные
+Ключ OpenRouter — только планировщик: planner — штатный пользователь
+OpenRouter, его ключ и провайдер не меняются. OpenRouter-вариант для
+orchestrator пока не утверждён и не используется без отдельного будущего
+решения владельца; детали и правило переключения владельцем — в разделе
+«Эскалация и fallback» ниже. Прокси задаётся переменными окружения
+`HTTPS_PROXY` / `HTTP_PROXY` / `NO_PROXY`; адрес и учётные данные
 не хранятся в репозитории и не выводятся. При сетевой ошибке модели
 планировщика: проверить переменные окружения, затем сообщить владельцу.
 
@@ -94,3 +102,14 @@ PII и секретами: `candidate_summary.md`, `resume.txt`, `profile.md`,
 - Недоступная модель: остановка и сообщение владельцу. Молчаливая замена
   модели запрещена; fallback — только явное решение владельца о смене
   модели или уровня, зафиксированное в `docs/decisions.md`.
+- Orchestrator: постоянная модель — `opencode-go/qwen4-max#high` на OpenCode
+  Go, это значение по умолчанию. OpenRouter-вариант для orchestrator пока не
+  утверждён и не используется до отдельного будущего решения владельца;
+  после такого решения он допустим как платный запасной вариант: на
+  конкретное переключение, временно, с возвратом на OpenCode Go.
+  Переключение и возврат выполняет владелец, агент provider и конфиг не
+  меняет. Автоматического и бесплатного fallback у orchestrator нет:
+  недоступность OpenCode Go — остановка и вопрос владельцу. Конкретный
+  платный ID OpenRouter и цена не выбраны.
+- Планировщик остаётся штатным пользователем OpenRouter; правило о ключе
+  выше и его модель не меняются.
