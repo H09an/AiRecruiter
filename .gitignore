@@ -23,6 +23,7 @@ app.log.*
 *.user
 TestResults/
 samples/
+audits/
 vacancies.db
 vacancies.db-shm
 vacancies.db-wal

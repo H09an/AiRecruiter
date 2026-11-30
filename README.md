@@ -250,6 +250,10 @@ bash scripts/check-docs.sh
 
 Для PR: 0 предупреждений при сборке.
 
+Локальные файлы и папки (`appsettings.json`, `samples/`, `audits/` — внешние
+ревью-аудиты, вход планировщика, БД `vacancies.db`) в git не попадают; полный
+список — в `.gitignore`.
+
 История изменений — в [CHANGELOG.md](CHANGELOG.md). План этапов — в
 [docs/roadmap.md](docs/roadmap.md).
 

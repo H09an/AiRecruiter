@@ -70,7 +70,8 @@
 - В логах и отчётах не выводить содержимое `candidate_summary.md`,
   `resume.txt`, `profile.md`, персональные данные, токены и адрес прокси.
 - `candidate_summary.md`, `resume.txt`, `profile.md`, `samples/`,
-  `failed_responses/`, `appsettings.json`, `vacancies.db` — локальные файлы,
+  `failed_responses/`, `audits/` (внешние ревью-аудиты, вход планировщика),
+  `appsettings.json`, `vacancies.db` — локальные файлы,
   в git не попадают; чтение PII-файлов запрещено глобально в
   `.opencode/opencode.jsonc`.
 - Не расширять объём этапа: новая работа — через изменение roadmap
