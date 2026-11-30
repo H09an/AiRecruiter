@@ -23,6 +23,25 @@ description: Run AiRecruiter acceptance checks (build, tests, format, docs, pars
 
 ## Команды
 
+### Coder
+
+Полный набор не запускает и не дублирует. Только направленные локальные
+проверки изменённых файлов по карточке задачи, например:
+
+- документы — `bash scripts/check-docs.sh`, `git diff --check`,
+  точечный `grep`/`wc -l`;
+- один тест или один проект по изменённому коду;
+- формат — только для изменённых файлов.
+
+Точные команды и фактический результат — в отчёте (`coder.md`).
+Набор проверок задаёт карточка задачи; если она требует полный набор,
+это отдельное указание оркестратора.
+
+### Tester
+
+Полный набор один раз за задачу; coder его не повторяет.
+Команды:
+
 ```sh
 dotnet build AiRecruiter.slnx -c Release --nologo --no-incremental -p:TreatWarningsAsErrors=true
 dotnet test AiRecruiter.slnx -c Release --no-build --nologo
@@ -30,25 +49,50 @@ dotnet format AiRecruiter.slnx --verify-no-changes --no-restore
 bash scripts/check-docs.sh
 ```
 
-Если менялись парсер, фикстуры или формат ответа GigaChat:
+Если менялись парсер, фикстуры или формат ответа GigaChat, tester
+один раз добавляет:
 
 ```sh
 dotnet run --project src/AiRecruiter/AiRecruiter.csproj -c Release --no-build -- --parse-samples tests/Fixtures
+```
+
+### Владелец (вне агентной сессии)
+
+Real-data проверки агент не запускает; команды и критерии:
+
+```sh
+dotnet run --project src/AiRecruiter/AiRecruiter.csproj -c Release --no-build -- --parse-samples samples
 dotnet run --project src/AiRecruiter/AiRecruiter.csproj -c Release --no-build -- --replay-failed failed_responses
 ```
 
 ## Что считать успехом
 
-- сборка: `Предупреждений: 0`, `Ошибок: 0`;
-- тесты: `не пройдено 0`, `пропущено 0`; базовое число — 92, если оно
-  изменилось, это должно быть объяснено в отчёте;
-- `dotnet format`: `exit=0`;
-- `check-docs.sh`: ни одного `WARNING`;
-- `--parse-samples tests/Fixtures`: 6 фикстур, без исключений;
-- `--replay-failed failed_responses`: 4 ответа `OK` (8, 8, 4, 7).
+### Coder, направленные проверки
 
-Если каталога `failed_responses/` нет, команда не должна создавать его и не
-должна падать.
+- Каждая проверка карточки выполнена; в отчёте — точная команда и
+  фактический результат, включая предупреждения.
+- Документы: `check-docs.sh` — ни одного `WARNING`; правки — по
+  `docs-quality`.
+- Полный набор не запускался и в отчёте не выдаётся за выполненный.
+
+### Tester, полный набор один раз
+
+- Сборка `Предупреждений: 0`, `Ошибок: 0`; тесты `не пройдено 0`,
+  `пропущено 0`; базовое число — 92, если оно изменилось, это должно
+  быть объяснено в отчёте; `dotnet format`: `exit=0`; `check-docs.sh`:
+  ни одного `WARNING`.
+- Fixtures: 6 фикстур, без исключений; прогон — один раз за задачу и
+  только при изменениях парсера, фикстур или формата GigaChat.
+
+### Владелец, real-data
+
+- `--parse-samples samples` — только значения полей;
+  `--replay-failed failed_responses`: 4 ответа `OK` (8, 8, 4, 7);
+  результат tester записывает в `qa.md` как «проверено владельцем,
+  результат …»; до результата владельца — «не проверено», не PASS.
+
+Если каталога `failed_responses/` нет, команда владельца не создаёт его
+и не падает; агент этот каталог не создаёт.
 
 ## Если упало
 

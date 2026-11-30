@@ -18,15 +18,30 @@ dotnet build AiRecruiter.slnx -c Release --nologo --no-incremental -p:TreatWarni
 dotnet test AiRecruiter.slnx -c Release --no-build --nologo
 dotnet format AiRecruiter.slnx --verify-no-changes --no-restore
 bash scripts/check-docs.sh
+```
+
+Если менялись парсер, фикстуры или формат ответа GigaChat, tester один раз
+за задачу добавляет:
+
+```sh
 dotnet run --project src/AiRecruiter/AiRecruiter.csproj -c Release --no-build -- --parse-samples tests/Fixtures
-dotnet run --project src/AiRecruiter/AiRecruiter.csproj -c Release --no-build -- --replay-failed failed_responses
 ```
 
 - Сборка: 0 предупреждений, 0 ошибок; тесты: 0 не пройдено, 0 пропущено
   (базовое число — 92, изменение объясняется); format: exit 0; check-docs:
-  ни одного WARNING; фикстуры: 6 без исключений; replay: 4 ответа OK.
+  ни одного WARNING; фикстуры: 6 без исключений.
 - Каждая команда получает PASS или FAIL с фактическим результатом;
   «всё зелёное» без цифр не принимается.
+- Real-data проверки — `--parse-samples samples` и
+  `--replay-failed failed_responses` — выполняет только владелец вне
+  агентной сессии; агент их не запускает и каталоги не создаёт.
+- Результат владельца tester пишет в `qa.md` как «проверено владельцем,
+  результат …»; до отчёта владельца — «не проверено», не PASS; наличие
+  каталогов PASS не даёт.
+- Учёт процесса: на первых 5–10 задачах tester фиксирует в `qa.md` по
+  отчётам ролей wall-time по ролям, раунды доработки, PASS с первой
+  попытки и повторные запуски из-за лимитов; данные о времени и лимитах
+  передаются в карточке.
 
 ## Баг-репорт
 
@@ -44,8 +59,9 @@ dotnet run --project src/AiRecruiter/AiRecruiter.csproj -c Release --no-build --
 ## Честность проверок
 
 - Вместо догадки — «не проверено» и причина.
-- Нет `failed_responses/` или `samples/` — соответствующая проверка
-  «не проверено», не PASS; каталоги не создавать.
+- Real-data проверки выполняет владелец вне агентной сессии: до его
+  результата — «не проверено», не PASS; каталоги `samples/` и
+  `failed_responses/` не создаются и их наличие PASS не даёт.
 - Упавшую проверку не обходить: фикс — работа кодера, не тестировщика.
 - Содержимое `candidate_summary.md`, `resume.txt`, `profile.md`, токены и
   персональные данные в отчёт не выводить.

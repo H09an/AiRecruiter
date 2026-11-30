@@ -55,5 +55,7 @@ repair, лимитов вызовов или журнала `llm_calls`.
 - Для risky code — test-first: тест из DoD пишется до кода (правило —
   `docs/process.md`, «TDD для risky code»).
 - `JobAnalyzerDtoTests`, тесты промпта и repair.
-- `--replay-failed failed_responses` — офлайн-разбор.
-- `--parse-samples tests/Fixtures` — если менялись блоки описания.
+- `--replay-failed failed_responses` — только владелец, вне агентной
+  сессии.
+- `--parse-samples tests/Fixtures` — приёмка у tester один раз, если
+  менялись блоки описания.
