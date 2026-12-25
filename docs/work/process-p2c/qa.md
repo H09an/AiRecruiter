@@ -315,3 +315,124 @@ ID: `P2-3-1-1`. Повторная независимая проверка по�
 
 Мой единственный изменяемый файл — этот `qa.md`; код, тесты и чужие
 журналы не менялись.
+
+## Приёмка P2-3-1-2 (фиксация статусов)
+
+ID: `P2-3-1-2`. Роль: tester. Профиль: trivial.
+
+**Вердикт: PASS.** Blocking: нет.
+
+Загружены: `qa-verification` и `dotnet-acceptance` — PASS; критерии
+приёмки и формат баг-репортов применены, полный набор выполнен один раз.
+
+### Preflight
+
+- `git rev-parse --short HEAD` — `21cdb13`, совпадает с ожиданием.
+- `git status --short` — ровно два ожидаемых изменения:
+  `docs/decisions.md` и `docs/work/process-p2c/coder.md`.
+
+### Полный набор приёмки
+
+Команды запущены из корня репозитория один раз и в заданном порядке.
+
+1. **PASS**, exit=0:
+
+   ```sh
+   dotnet build AiRecruiter.slnx -c Release --nologo --no-incremental -p:TreatWarningsAsErrors=true
+   ```
+
+   Сборка успешна; предупреждений 0, ошибок 0.
+2. **PASS**, exit=0:
+
+   ```sh
+   dotnet test AiRecruiter.slnx -c Release --no-build --nologo
+   ```
+
+   Пройдено 198, не пройдено 0, пропущено 0, всего 198.
+3. **PASS**, exit=0:
+
+   ```sh
+   dotnet format AiRecruiter.slnx --verify-no-changes --no-restore
+   ```
+
+   Вывода нет; изменений форматирования нет.
+4. **PASS**, exit=0:
+
+   ```sh
+   bash scripts/check-docs.sh
+   ```
+
+   Вывода нет; `WARNING` — 0.
+
+`--parse-samples tests/Fixtures` не запускался: парсер, фикстуры и
+формат ответа GigaChat не менялись. Real-data команды
+`--parse-samples samples` и `--replay-failed failed_responses` не
+запускались; каталоги не читались и не создавались. Их результат
+**не проверено**: по карточке real-data не требуется для этой правки,
+а такие проверки выполняет владелец вне агентной сессии.
+
+### Независимые проверки правки
+
+1. **PASS.** `git diff -- docs/decisions.md` — только шесть замен
+   статусов; `git diff --numstat -- docs/decisions.md` — `7 7`.
+   `grep -o '9e7ff09' docs/decisions.md | wc -l` — 4;
+   `grep -o '21cdb13' docs/decisions.md | wc -l` — 2.
+2. **PASS.** `grep -n 'после коммита' docs/decisions.md` — пусто,
+   exit=1. `awk 'END{print NR}' docs/decisions.md` — `208`.
+3. **PASS.** Сохранённые статусы и CHANGELOG проверены:
+
+   ```sh
+   grep -nE 'отложено \(A18\)|baseline-замеров|сделано \(коммит ec9e416\)' docs/decisions.md
+   # строки 176, 178, 166 соответственно
+   git diff -- CHANGELOG.md
+   # пустой diff
+   ```
+4. **PASS.** `git diff --stat` содержит только
+   `docs/decisions.md` и `docs/work/process-p2c/coder.md`.
+   Diff решений — семь добавлений и семь удалений, только статусные
+   строки.
+5. **PASS.** `sed -n '167p;181p;182p;190p' docs/decisions.md` —
+   все четыре якорных строки непустые; диапазоны `#L167-L181` и
+   `#L182-L190` сохранены.
+6. **PASS.** Проверка добавленных строк diff по Unicode-символам:
+
+   ```sh
+   git diff --unified=0 -- docs/decisions.md | python3 -c 'import sys; lines=[s[1:].rstrip("\n") for s in sys.stdin if s.startswith("+") and not s.startswith("+++")]; print([len(s) for s in lines]); print(all(len(s) <= 80 for s in lines))'
+   ```
+
+   Результат: `[79, 11, 45, 61, 47, 77, 54]`, `True`.
+
+### DoD
+
+| Пункт | Результат |
+|---|---|
+| Preflight | **PASS** — HEAD и рабочее дерево совпали с ожиданием |
+| Build | **PASS** — 0 предупреждений, 0 ошибок |
+| Tests | **PASS** — 198 пройдено, 0 не пройдено, 0 пропущено |
+| Format | **PASS** — exit=0 |
+| Check docs | **PASS** — exit=0, 0 WARNING |
+| Шесть статусов и хэши | **PASS** — 4× `9e7ff09`, 2× `21cdb13` |
+| Неизменённые статусы и CHANGELOG | **PASS** |
+| Diff, якоря и длина добавленных строк | **PASS** |
+| Fixtures | Не требуются: parser-related files не менялись |
+| Real-data | **Не проверено** — не требуется по карточке; выполняет владелец |
+
+### Баг-репорты
+
+Нет.
+
+### Учёт Q5 (задача 5 из 5–10)
+
+- Wall-time: не измерялся.
+- Раунды доработки: 0.
+- PASS с первой попытки: coder — да, по его отчёту; tester — да,
+  полный набор завершился PASS.
+- Повторы из-за лимитов: не было.
+- Лимиты шагов: не передано / не измерено.
+
+### Blocking и next
+
+- Blocking: нет.
+- Next: оркестратору — проверить handoff; commit выполняет владелец.
+- Код, тесты, чужие журналы не менялись; commit/tag/push не выполнялись.
+- Единственный мой файл — `docs/work/process-p2c/qa.md`.
