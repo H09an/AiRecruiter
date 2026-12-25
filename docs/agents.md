@@ -11,7 +11,7 @@
 | Роль | Режим | Модель и уровень | Шаги | Артефакт |
 |---|---|---|---|---|
 | orchestrator | primary | `opencode-go/qwen4-max#high` | 40 | — (не пишет файлы) |
-| planner | subagent | `openrouter/deepseek/deepseek-v4.1-flash-1017#max` | 40 | `docs/work/<этап>/breakdown.md` |
+| planner | subagent | `openrouter/deepseek/deepseek-v4.1-flash-1214#max` | 40 | `docs/work/<этап>/breakdown.md` |
 | coder | subagent | `opencode-go/glm-5.3-flash#high` | 40 | `docs/work/<этап>/coder.md` |
 | coder-deep | subagent | `opencode-go/glm-5.3-flash#max` | 60 | `docs/work/<этап>/coder.md` |
 | tester | subagent | `opencode-go/gpt-6-luna#high` | 30 | `docs/work/<этап>/qa.md` |

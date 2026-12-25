@@ -79,6 +79,11 @@
   check»).
 
 ### Изменено
+- Модель planner заменена:
+  `openrouter/deepseek/deepseek-v4.1-flash-1017#max` →
+  `openrouter/deepseek/deepseek-v4.1-flash-1214#max` (уровень max
+  сохранён); обновлены конфиг `.opencode/agents/planner.md` и ростер
+  `docs/agents.md`. Решение владельца 2026-12-26 — `docs/decisions.md`.
 - Хвост трека «Процесс агентов» P2 закрыт: прежние роли v1 в скиллах
   `stage-runbook`, `git-workflow`, `docs-quality`, `code-review` приведены
   к ростеру v2 (правила у владельцев, скиллы — выжимки со ссылками);
