@@ -27,9 +27,9 @@ bash scripts/check-docs.sh
 dotnet run --project src/AiRecruiter/AiRecruiter.csproj -c Release --no-build -- --parse-samples tests/Fixtures
 ```
 
-- Сборка: 0 предупреждений, 0 ошибок; тесты: 0 не пройдено, 0 пропущено
-  (базовое число — 92, изменение объясняется); format: exit 0; check-docs:
-  ни одного WARNING; фикстуры: 6 без исключений.
+- Сборка: 0 предупреждений, 0 ошибок; тесты: 0 не пройдено, 0 пропущено;
+  format: exit 0; check-docs: ни одного WARNING. Базовые числа тестов
+  и фикстур — скилл `dotnet-acceptance`, раздел «Tester».
 - Каждая команда получает PASS или FAIL с фактическим результатом;
   «всё зелёное» без цифр не принимается.
 - Real-data проверки — `--parse-samples samples` и
