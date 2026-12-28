@@ -1,7 +1,7 @@
 ---
 description: "Планировщик AiRecruiter: декомпозиция этапа в docs/work/<этап>/breakdown.md, код не пишет."
 mode: subagent
-model: openrouter/deepseek/deepseek-v4.1-flash-1214#max
+model: opencode/deepseek-v4.1-flash-free#max
 steps: 40
 permissions:
   - action: edit

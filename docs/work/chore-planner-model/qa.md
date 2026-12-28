@@ -40,7 +40,9 @@ failed_responses` — **не проверено**: их выполняет вл�
   `.opencode/agents/planner.md`, изменена только строка `model`; `steps: 40`,
   permissions и текст роли прежние.
 - `grep -n 'deepseek-v4.1-flash-1214' .opencode/agents/planner.md docs/agents.md`
-  — **PASS**: ровно по одному совпадению, `planner.md:4` и `agents.md:14`.
+  — **PASS**: ровно по одному совпадению,
+  [planner.md:4](../../../.opencode/agents/planner.md#L4) и
+  [agents.md:14](../../../docs/agents.md#L14).
 - `grep -n 'deepseek-v4.1-flash-1017' .opencode/agents/planner.md docs/agents.md`
   — **PASS**: совпадений нет.
 - `git diff -- docs/agents.md` — **PASS**: изменена только ячейка модели
@@ -80,3 +82,10 @@ failed_responses` — **не проверено**: их выполняет вл�
 
 **Blocking:** нет.  
 **Next:** передать артефакт оркестратору для проверки и дальнейшего handoff.
+
+## Правка формата ссылок (2026-12-28)
+
+Исправлены только записи
+[agents.md:14](../../../docs/agents.md#L14) и
+[planner.md:4](../../../.opencode/agents/planner.md#L4);
+содержание и история отчёта не переписаны.

@@ -79,6 +79,13 @@
   check»).
 
 ### Изменено
+- Модель и провайдер planner сменены:
+  `opencode/deepseek-v4.1-flash-free#max` (провайдер opencode, уровень
+  max сохранён, правка постоянная, не launch-override); прежняя модель —
+  `openrouter/deepseek/deepseek-v4.1-flash-1214#max`. Обновлены конфиг
+  `.opencode/agents/planner.md` и ростер `docs/agents.md`. Причина —
+  два отказа OpenRouter «User not found»; OpenRouter ни одной ролью
+  не используется. Решение владельца 2026-12-28 — `docs/decisions.md`.
 - Модель planner заменена:
   `openrouter/deepseek/deepseek-v4.1-flash-1017#max` →
   `openrouter/deepseek/deepseek-v4.1-flash-1214#max` (уровень max
