@@ -519,7 +519,7 @@ P0 и P1 — подготовительные правки, выполненны
 | 5 | `feat(prompt): сводка один раз, полное описание, comment (этап 3.2a, коммит 5)` | чтение сводки в `Program` с валидатором и остановкой без неё, правило полного описания, колонка `description` и политика её хранения, три правила comment, repair (system/user), удаление `НАВЫКИ КАНДИДАТА`, `resume/profile/contacts` из оценщика (чтение и проверка `Contacts:*` в `Program` остаются), мёртвого `vacancyDescription`, флаг 4000, код-дефолты `MaxTokens` 1200 и модели `GigaChat-2-Pro` | architecture, README, AGENTS, CHANGELOG, ADR-0012, ADR-0003, ADR-0004 | `done` |
 | 6 | `feat(storage): attempts и analysis_abandoned (этап 3.2a, коммит 6)` | `attempts`, `SaveFiltered` / `SaveAnalysis` вместо копий `Upsert` (шестая копия из шага 4 закрыта), статусы-константы `VacancyStatus`, `analysis_abandoned`, причина исключения в `fail_reason`, остановка прогона на сетевых ошибках и `401` (ADR-0013), `GetLinksToSkip` по исключению, sweep на старте, `[ИТОГ]` со списком abandoned | architecture, AGENTS, README, CHANGELOG, ADR-0013 | `done` |
 | 7 | `feat(storage): журнал llm_calls (этап 3.2a, коммит 7)` | `llm_calls`, `prompt_versions`, `candidate_profiles`, `GigaChatCallResult` (токены, модель, `http_attempts`), сумма токенов за прогон, политика `raw_response`, `main_text_source` | architecture, CHANGELOG, ADR о журнале | `done` |
-| 8 | `feat(telegram): новый вид и лимит 4096 (этап 3.2a, коммит 8)` | новые строки, пустые поля, экранирование, второе сообщение, поля в retry; `SendAndRecord` вместо двух копий отправки; типизированный `PendingSend` вместо dynamic | architecture, CHANGELOG | `planned` |
+| 8 | `feat(telegram): новый вид и лимит 4096 (этап 3.2a, коммит 8)` | новые строки, пустые поля, экранирование, второе сообщение, поля в retry; `SendAndRecord` вместо двух копий отправки; типизированный `PendingSend` вместо dynamic | architecture, CHANGELOG | `done` |
 | 9 | `chore: финальная сверка и приёмка 3.2a (этап 3.2a, коммит 9)` | тесты на текущие словоформы заголовков и ложные срабатывания, сверка README/AGENTS/CHANGELOG/architecture, полная приёмка. Детали — ниже | README, AGENTS, architecture, CHANGELOG | `planned` |
 
 #### Шаг 3 — детали
@@ -597,7 +597,7 @@ P0 и P1 — подготовительные правки, выполненны
   списка; `seen` остаётся legacy;
 - [x] код-дефолты `GigaChat:MaxTokens` 1200 и `GigaChat:Model` `GigaChat-2-Pro`;
   README с ними согласован;
-- [ ] Telegram отправляет сообщения нового вида, не выводит пустые поля,
+- [x] Telegram отправляет сообщения нового вида, не выводит пустые поля,
   экранирует значения и отправляет длинные сообщения вторым сообщением;
 - [ ] тесты на журнал, лимиты, миграцию, `employer_id`, `Experience`, полное
   описание и статусы добавлены; существующие тесты не менялись без обоснования;

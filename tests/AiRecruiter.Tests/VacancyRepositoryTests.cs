@@ -631,4 +631,91 @@ public sealed class VacancyRepositoryTests : IDisposable
             }
         }
     }
+
+    [Fact]
+    public void GetPendingSendRetries_NewFields_RoundTrip()
+    {
+        _repository.Upsert(new VacancyRecord(
+            Link: "https://hh.ru/vacancy/1",
+            EmployerId: null,
+            Title: "QA engineer",
+            Company: "Company",
+            Salary: "100 000 ₽",
+            Score: 8,
+            Status: "send_failed",
+            FirstSeen: "2026-01-01T00:00:00.0000000Z",
+            AnalyzedAt: "2026-01-01T01:00:00.0000000Z",
+            FailReason: null,
+            Comment: "Комментарий анализа",
+            CoverLetter: "Сопроводительное письмо",
+            TechStack: "Python, pytest",
+            Experience: "От 3 до 6 лет",
+            Employment: "Полная занятость",
+            WorkFormat: "Удалённая работа",
+            PublishedAt: "2026-01-05T00:00:00+03:00"));
+
+        var retries = _repository.GetPendingSendRetries();
+
+        var send = Assert.Single(retries);
+        Assert.Equal("От 3 до 6 лет", send.Experience);
+        Assert.Equal("Полная занятость", send.Employment);
+        Assert.Equal("Удалённая работа", send.WorkFormat);
+        Assert.Equal("2026-01-05T00:00:00+03:00", send.PublishedAt);
+    }
+
+    [Fact]
+    public void GetPendingSendRetries_LegacyNullFields_Null()
+    {
+        // Строка, записанная без новых полей анализа: колонки experience,
+        // employment, work_format, published_at содержат NULL и должны
+        // вернуться как null, без подстановки пустых строк.
+        _repository.Upsert(new VacancyRecord(
+            Link: "https://hh.ru/vacancy/legacy",
+            EmployerId: null,
+            Title: "QA engineer",
+            Company: "Company",
+            Salary: "100 000 ₽",
+            Score: 8,
+            Status: "send_failed",
+            FirstSeen: "2026-01-01T00:00:00.0000000Z",
+            AnalyzedAt: "2026-01-01T01:00:00.0000000Z",
+            FailReason: null,
+            Comment: "Комментарий анализа",
+            CoverLetter: "Сопроводительное письмо",
+            TechStack: "Python, pytest"));
+
+        var retries = _repository.GetPendingSendRetries();
+
+        var send = Assert.Single(retries);
+        Assert.Null(send.Experience);
+        Assert.Null(send.Employment);
+        Assert.Null(send.WorkFormat);
+        Assert.Null(send.PublishedAt);
+    }
+
+    [Fact]
+    public void GetPendingSendRetries_ExcludesNonSendable()
+    {
+        _repository.Upsert(AnalyzedRecord(
+            link: "https://hh.ru/vacancy/failed_analysis",
+            status: "analysis_failed",
+            score: 8));
+        _repository.Upsert(AnalyzedRecord(
+            link: "https://hh.ru/vacancy/empty_comment",
+            status: "send_failed",
+            comment: "   "));
+        _repository.Upsert(AnalyzedRecord(
+            link: "https://hh.ru/vacancy/no_score",
+            status: "analyzed_ok",
+            score: null));
+        _repository.Upsert(AnalyzedRecord(
+            link: "https://hh.ru/vacancy/sendable",
+            status: "send_failed",
+            score: 9));
+
+        var retries = _repository.GetPendingSendRetries();
+
+        var send = Assert.Single(retries);
+        Assert.Equal("https://hh.ru/vacancy/sendable", send.Link);
+    }
 }

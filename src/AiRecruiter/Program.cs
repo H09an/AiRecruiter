@@ -288,7 +288,7 @@ public sealed class Program
             }
 
             // Повторная отправка из сохранённого результата — без GigaChat.
-            await RetryPendingSendsAsync(repository, notifier, minScore);
+            await RetryPendingSendsAsync(repository, notifier.SendVacancyAsync, minScore);
 
             int salaryFiltered = 0;
             var scoreCounts = new int[11];
@@ -396,11 +396,14 @@ public sealed class Program
                             coverLetter: result.CoverLetter,
                             description: null));
 
-                        // Политика отправки: score >= minScore — в Telegram;
-                        // метка 🔥 при score >= 7, иначе 💭.
-                        var priorityLabel = result.Score >= 7 ? "🔥 откликаться" : "💭 на подумать";
-                        bool sent = await notifier.SendVacancyAsync(vacancy, result, priorityLabel);
-                        repository.SetStatus(vacancy.Link, sent ? VacancyStatus.Sent : VacancyStatus.SendFailed, result.Score);
+                        // Политика отправки: score >= minScore — в Telegram
+                        // (ветка else ниже порога); метку и запись статуса
+                        // делает SendAndRecordAsync.
+                        bool sent = await SendAndRecordAsync(
+                            repository,
+                            notifier.SendVacancyAsync,
+                            vacancy,
+                            result);
                         if (sent)
                         {
                             sentCount++;
@@ -595,12 +598,35 @@ public sealed class Program
         $"completion={completionTokens}, total={totalTokens} (вызовов: {loggedCalls})";
 
     /// <summary>
-    /// Повторная отправка в Telegram из сохранённого результата анализа
-    /// (статусы send_failed/analyzed_ok) — без вызова GigaChat.
+    /// Единая точка «метка → отправка → запись статуса» для основного потока
+    /// и повторной отправки: правило метки (score >= 7 → 🔥 откликаться,
+    /// иначе 💭 на подумать), вызов send и SetStatus с итоговым статусом
+    /// sent/send_failed и score. Возвращает результат отправки.
     /// </summary>
-    private static async Task RetryPendingSendsAsync(
+    internal static async Task<bool> SendAndRecordAsync(
         VacancyRepository repository,
-        TelegramNotifier notifier,
+        Func<Vacancy, AnalysisResult, string, Task<bool>> send,
+        Vacancy vacancy,
+        AnalysisResult result)
+    {
+        var label = result.Score >= 7 ? "🔥 откликаться" : "💭 на подумать";
+        bool sent = await send(vacancy, result, label);
+        repository.SetStatus(vacancy.Link, sent ? VacancyStatus.Sent : VacancyStatus.SendFailed, result.Score);
+        return sent;
+    }
+
+    /// <summary>
+    /// Повторная отправка в Telegram из сохранённого результата анализа
+    /// (статусы send_failed/analyzed_ok) — без вызова GigaChat. score ниже
+    /// minScore → analyzed_low без отправки; иначе Vacancy собирается из
+    /// PendingSend (новые поля входят, пустые значения — string.Empty) и
+    /// уходит через SendAndRecordAsync. Состояние «с какой части
+    /// продолжить» не вводится: после частичного сбоя строка остаётся в
+    /// выборке и следующий прогон снова отправляет с первой части.
+    /// </summary>
+    internal static async Task RetryPendingSendsAsync(
+        VacancyRepository repository,
+        Func<Vacancy, AnalysisResult, string, Task<bool>> send,
         int minScore)
     {
         foreach (var record in repository.GetPendingSendRetries())
@@ -619,6 +645,10 @@ public sealed class Program
                 Company = record.Company ?? string.Empty,
                 Salary = record.Salary ?? string.Empty,
                 TechStack = record.TechStack ?? string.Empty,
+                Experience = record.Experience ?? string.Empty,
+                Employment = record.Employment ?? string.Empty,
+                WorkFormat = record.WorkFormat ?? string.Empty,
+                PublishedAt = record.PublishedAt ?? string.Empty,
             };
 
             var result = new AnalysisResult
@@ -628,9 +658,7 @@ public sealed class Program
                 CoverLetter = record.CoverLetter ?? string.Empty,
             };
 
-            var label = result.Score >= 7 ? "🔥 откликаться" : "💭 на подумать";
-            bool sent = await notifier.SendVacancyAsync(vacancy, result, label);
-            repository.SetStatus(record.Link, sent ? VacancyStatus.Sent : VacancyStatus.SendFailed, result.Score);
+            bool sent = await SendAndRecordAsync(repository, send, vacancy, result);
 
             if (sent)
             {

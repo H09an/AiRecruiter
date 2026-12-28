@@ -33,9 +33,9 @@
   извлечение —
   [HhParser.cs:1576-1603](../../src/AiRecruiter/Parsers/HhParser.cs#L1576-L1603);
 - `Program` передаёт `EmployerId` в записи для `SaveFiltered` и `SaveAnalysis` —
-  [Program.cs:509](../../src/AiRecruiter/Program.cs#L509)
+  [Program.cs:512](../../src/AiRecruiter/Program.cs#L512)
   (`BuildFilteredRecord`) и
-  [Program.cs:540](../../src/AiRecruiter/Program.cs#L540)
+  [Program.cs:543](../../src/AiRecruiter/Program.cs#L543)
   (`BuildAnalysisRecord`); `Upsert` в `Program` не вызывается.
 
 ## Последствия

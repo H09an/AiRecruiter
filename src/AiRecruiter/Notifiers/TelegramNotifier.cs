@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Json;
@@ -62,67 +64,15 @@ public sealed class TelegramNotifier : IDisposable
 
     public async Task<bool> SendVacancyAsync(Vacancy vacancy, AnalysisResult result, string priorityLabel)
     {
-        var coverLetter = result.CoverLetter.Replace("\\n", "\n");
+        var message = TelegramMessage.Build(vacancy, result, priorityLabel);
+        var parts = TelegramMessage.Split(message);
 
-        bool hasCoverLetter = !string.IsNullOrWhiteSpace(result.CoverLetter)
-            && !string.Equals(result.CoverLetter.Trim(), "Cover letter not requested yet", StringComparison.OrdinalIgnoreCase);
+        Logger.Log(
+            $"[Telegram] Отправка: score={result.Score} | label={priorityLabel} | частей={parts.Count} | длины=[{string.Join(", ", parts.Select(p => p.Length))}] | письмо={result.CoverLetter.Length} | techStack={vacancy.TechStack.Length}");
 
-        string coverLetterBlock = hasCoverLetter
-            ? $"\n\n<blockquote expandable>Сопроводительное письмо:\n{WebUtility.HtmlEncode(coverLetter)}</blockquote>"
-            : string.Empty;
-
-        var techStackBlock = string.IsNullOrWhiteSpace(vacancy.TechStack)
-            ? string.Empty
-            : $"\nСтек: {WebUtility.HtmlEncode(vacancy.TechStack)}";
-
-        string message = $"""
-            {(string.IsNullOrEmpty(priorityLabel) ? "Найдена вакансия!" : priorityLabel)}
-
-            Оценка: {result.Score}/10
-            Комментарий: {WebUtility.HtmlEncode(result.Comment)}
-
-            Вакансия: {WebUtility.HtmlEncode(vacancy.Title)}
-            Компания: {WebUtility.HtmlEncode(vacancy.Company)}
-            Зарплата: {WebUtility.HtmlEncode(vacancy.Salary)}{techStackBlock}
-
-            Ссылка: {vacancy.Link}{coverLetterBlock}
-            """;
-
-        Logger.Log($"[Telegram] Отправка: score={result.Score} | label={priorityLabel} | {vacancy.Title} | {vacancy.Link} | письмо={coverLetter.Length} | techStack={vacancy.TechStack.Length}");
-
-        var payload = new
-        {
-            chat_id = _chatId,
-            text = message,
-            parse_mode = "HTML",
-            disable_web_page_preview = false
-        };
-
-        try
-        {
-            var response = await _httpClient.PostAsJsonAsync(
-                $"https://api.telegram.org/bot{_botToken}/sendMessage",
-                payload);
-
-            if (!response.IsSuccessStatusCode)
-            {
-                var errorBody = await response.Content.ReadAsStringAsync();
-                Logger.Log($"[Telegram] ОШИБКА {response.StatusCode}: {errorBody} | {vacancy.Title} | {vacancy.Link}");
-                return false;
-            }
-
-            Logger.Log($"[Telegram] OK: {vacancy.Title} | {vacancy.Link}");
-            return true;
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            Logger.Log($"[Telegram] ИСКЛЮЧЕНИЕ: {ex.Message} | {vacancy.Title} | {vacancy.Link}");
-            return false;
-        }
+        return await SendPartsAsync(
+            parts,
+            part => SendSingleMessageAsync(part, false, $"{vacancy.Title} | {vacancy.Link}"));
     }
 
     public async Task<bool> SendParserAlertAsync(string message)
@@ -130,12 +80,23 @@ public sealed class TelegramNotifier : IDisposable
         var preview = message.Length > 100 ? message[..100] : message;
         Logger.Log($"[Telegram] ALERT отправка: {preview}");
 
+        return await SendSingleMessageAsync(message, disableWebPagePreview: true, "ALERT");
+    }
+
+    /// <summary>
+    /// Единый транспорт отправки сообщения для вакансии и алерта:
+    /// payload chat_id/text/parse_mode/disable_web_page_preview; не-2xx —
+    /// лог ошибки и false; отмена пробрасывается; прочие исключения — лог
+    /// и false. Тело сообщения и токен в лог не пишутся.
+    /// </summary>
+    private async Task<bool> SendSingleMessageAsync(string text, bool disableWebPagePreview, string logContext)
+    {
         var payload = new
         {
             chat_id = _chatId,
-            text = message,
+            text,
             parse_mode = "HTML",
-            disable_web_page_preview = true
+            disable_web_page_preview = disableWebPagePreview
         };
 
         try
@@ -147,11 +108,11 @@ public sealed class TelegramNotifier : IDisposable
             if (!response.IsSuccessStatusCode)
             {
                 var errorBody = await response.Content.ReadAsStringAsync();
-                Logger.Log($"[Telegram] ALERT ОШИБКА {response.StatusCode}: {errorBody}");
+                Logger.Log($"[Telegram] ОШИБКА {response.StatusCode}: {errorBody} | {logContext}");
                 return false;
             }
 
-            Logger.Log("[Telegram] ALERT OK");
+            Logger.Log($"[Telegram] OK: {logContext}");
             return true;
         }
         catch (OperationCanceledException)
@@ -160,9 +121,34 @@ public sealed class TelegramNotifier : IDisposable
         }
         catch (Exception ex)
         {
-            Logger.Log($"[Telegram] ALERT ИСКЛЮЧЕНИЕ: {ex.Message}");
+            Logger.Log($"[Telegram] ИСКЛЮЧЕНИЕ: {ex.Message} | {logContext}");
             return false;
         }
+    }
+
+    /// <summary>
+    /// Последовательная отправка частей: пустой список — false без вызова
+    /// делегата; первый false прекращает отправку оставшихся частей; все
+    /// true — true; исключения делегата, включая отмену, пробрасываются.
+    /// Состояние продолжения не хранится: повтор после частичного сбоя
+    /// снова начинает с первой части.
+    /// </summary>
+    internal static async Task<bool> SendPartsAsync(IReadOnlyList<string> parts, Func<string, Task<bool>> sendPart)
+    {
+        if (parts.Count == 0)
+        {
+            return false;
+        }
+
+        foreach (var part in parts)
+        {
+            if (!await sendPart(part))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     public void Dispose() => _httpClient.Dispose();

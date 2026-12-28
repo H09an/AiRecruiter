@@ -47,10 +47,12 @@
 15. Создание notifier — [Program.cs:281](../src/AiRecruiter/Program.cs#L281).
 16. Алерт о смене вёрстки в Telegram, если есть предупреждения —
     [Program.cs:283-288](../src/AiRecruiter/Program.cs#L283-L288).
-17. Повторная отправка из сохранённого результата — до цикла вакансий —
+17. Повторная отправка из сохранённого результата (`PendingSend`, новые
+    retry-поля `experience` / `employment` / `work_format` / `published_at`)
+    через ту же точку `SendAndRecordAsync` — до цикла вакансий —
     [Program.cs:291](../src/AiRecruiter/Program.cs#L291).
 18. Цикл вакансий —
-    [Program.cs:300-445](../src/AiRecruiter/Program.cs#L300-L445):
+    [Program.cs:300-448](../src/AiRecruiter/Program.cs#L300-L448):
     1. пропуск уже виденных —
        [Program.cs:308](../src/AiRecruiter/Program.cs#L308);
     2. фильтр по стоп-словам в заголовке —
@@ -69,22 +71,22 @@
        [Program.cs:369-385](../src/AiRecruiter/Program.cs#L369-L385);
     8. `analyzed_ok` → отправка в Telegram → `sent` / `send_failed`,
        `description` очищается —
-       [Program.cs:387-412](../src/AiRecruiter/Program.cs#L387-L412); метка
-       🔥/💭 — [Program.cs:401](../src/AiRecruiter/Program.cs#L401),
-       запись статуса — [Program.cs:403](../src/AiRecruiter/Program.cs#L403);
+       [Program.cs:386-414](../src/AiRecruiter/Program.cs#L386-L414); метка
+       🔥/💭 и запись статуса — единая точка `SendAndRecordAsync` —
+       [Program.cs:606-616](../src/AiRecruiter/Program.cs#L606-L616);
     9. исключения: сетевые ошибки и `401` останавливают прогон
        ([ADR-0013](adr/0013-network-errors-stop-run.md)), строка остаётся
        `new`, попытка не списывается —
-       [Program.cs:413-421](../src/AiRecruiter/Program.cs#L413-L421); Ctrl+C —
-       [Program.cs:422-426](../src/AiRecruiter/Program.cs#L422-L426); остальные
+       [Program.cs:416-424](../src/AiRecruiter/Program.cs#L416-L424); Ctrl+C —
+       [Program.cs:425-429](../src/AiRecruiter/Program.cs#L425-L429); остальные
        исключения → `analysis_failed` с причиной в `fail_reason`,
        `attempts + 1` —
-       [Program.cs:427-444](../src/AiRecruiter/Program.cs#L427-L444).
+       [Program.cs:430-447](../src/AiRecruiter/Program.cs#L430-L447).
 19. Итог: остановка прогона, отфильтровано по зарплате, брошенные
     `analysis_abandoned` за прогон, распределение оценок, неудачи JSON —
-    [Program.cs:447-474](../src/AiRecruiter/Program.cs#L447-L474); строки
-    `[Abandoned]` — чистая функция [Program.cs:574-579](../src/AiRecruiter/Program.cs#L574-L579).
-20. Прогон ждёт Enter — [Program.cs:482](../src/AiRecruiter/Program.cs#L482).
+    [Program.cs:450-477](../src/AiRecruiter/Program.cs#L450-L477); строки
+    `[Abandoned]` — чистая функция [Program.cs:581-585](../src/AiRecruiter/Program.cs#L581-L585).
+20. Прогон ждёт Enter — [Program.cs:485-486](../src/AiRecruiter/Program.cs#L485-L486).
 
 Правило блоков user-сообщения — [ADR-0012](adr/0012-full-description-prompt.md):
 `Description` ≤ 6000 — один блок `ПОЛНОЕ ОПИСАНИЕ`; > 6000 при непустых секциях
@@ -96,11 +98,12 @@
 
 | Файл | Вход | Выход | Что пишет в БД |
 |---|---|---|---|
-| [Program.cs](../src/AiRecruiter/Program.cs) | конфигурация, секреты, контакты, входные файлы | запуск всех этапов, лог, итоговый отчёт, сумма токенов за прогон | статусы всех вакансий через `SaveFiltered` / `SaveAnalysis`: `new`, `filtered_stopword`, `filtered_salary`, `analysis_failed`, `analysis_abandoned`, `analyzed_low`, `analyzed_ok`, `sent`, `send_failed`; журнал вызовов — sink `LlmCallJournal` (колбэк в `AnalyzeVacancyAsync`): строки `llm_calls`, версии промпта `prompt_versions`, сводки `candidate_profiles` |
+| [Program.cs](../src/AiRecruiter/Program.cs) | конфигурация, секреты, контакты, входные файлы | запуск всех этапов, повторная отправка через `SendAndRecordAsync` / `RetryPendingSendsAsync`, лог, итоговый отчёт, сумма токенов за прогон | статусы всех вакансий через `SaveFiltered` / `SaveAnalysis`: `new`, `filtered_stopword`, `filtered_salary`, `analysis_failed`, `analysis_abandoned`, `analyzed_low`, `analyzed_ok`, `sent`, `send_failed`; журнал вызовов — sink `LlmCallJournal` (колбэк в `AnalyzeVacancyAsync`): строки `llm_calls`, версии промпта `prompt_versions`, сводки `candidate_profiles` |
 | [HhParser.cs](../src/AiRecruiter/Parsers/HhParser.cs) | поисковый запрос, area, workFormat, skipLinks | список `Vacancy` + сводка прогона | нет |
 | [JobAnalyzer.cs](../src/AiRecruiter/Analyzers/JobAnalyzer.cs) | вакансия, строка сводки кандидата, конфигурация GigaChat | `AnalysisResult` (score, comment, cover_letter, fail_reason), `GigaChatCallResult` — результат логического вызова ([GigaChatCallResult.cs](../src/AiRecruiter/Models/GigaChatCallResult.cs)) | нет |
-| [TelegramNotifier.cs](../src/AiRecruiter/Notifiers/TelegramNotifier.cs) | вакансия, результат анализа, метка | сообщения Telegram | нет |
-| [VacancyRepository.cs](../src/AiRecruiter/Storage/VacancyRepository.cs) | `VacancyRecord`, статусы, `LlmCallRecord`, `PromptVersionRecord`, `CandidateProfileRecord` | ссылки для пропуска, записи для повторной отправки, распределение оценок, итоговый статус и попытки `SaveAnalysis`, журнальный счётчик `GetNextAttemptNo` | запись и обновление строк `vacancies`, миграция колонок, sweep `analysis_abandoned`, запись вызовов `llm_calls`, версий промпта `prompt_versions` и сводок `candidate_profiles` — [VacancyRepository.cs:540-655](../src/AiRecruiter/Storage/VacancyRepository.cs#L540-L655) |
+| [TelegramNotifier.cs](../src/AiRecruiter/Notifiers/TelegramNotifier.cs) | вакансия, результат анализа, метка; текст алерта | части сообщения ≤ 4096 последовательно, алерт одним сообщением; единый транспорт, без БД | нет |
+| [TelegramMessage.cs](../src/AiRecruiter/Notifiers/TelegramMessage.cs) | вакансия, результат анализа, метка | текст сообщения нового вида (`Build`: порядок блоков, пустые поля не выводятся, экранирование значений, письмо в `blockquote expandable`) и части ≤ 4096 (`Split`: по границам строк, принудительный разрез без разрыва суррогатной пары и без расщепления HTML-сущности, блок письма атомарен, переполненный блок режется на сегменты в собственных обёртках); чистые функции, без БД | нет |
+| [VacancyRepository.cs](../src/AiRecruiter/Storage/VacancyRepository.cs) | `VacancyRecord`, статусы, `LlmCallRecord`, `PromptVersionRecord`, `CandidateProfileRecord` | ссылки для пропуска, записи `PendingSend` для повторной отправки (включая retry-поля `experience` / `employment` / `work_format` / `published_at`), распределение оценок, итоговый статус и попытки `SaveAnalysis`, журнальный счётчик `GetNextAttemptNo` | запись и обновление строк `vacancies`, миграция колонок, sweep `analysis_abandoned`, запись вызовов `llm_calls`, версий промпта `prompt_versions` и сводок `candidate_profiles` — [VacancyRepository.cs:562-677](../src/AiRecruiter/Storage/VacancyRepository.cs#L562-L677) |
 | [VacancyStatus.cs](../src/AiRecruiter/Storage/VacancyStatus.cs) | — | константы статусов и полный список `All` | нет |
 | [TitleFilter.cs](../src/AiRecruiter/Filters/TitleFilter.cs) | заголовок вакансии, стоп-слова | найденное стоп-слово или null | нет |
 | [SalaryFilter.cs](../src/AiRecruiter/Filters/SalaryFilter.cs) | строка зарплаты, порог `Filters:MinSalary` | решение «пропустить» + нижняя граница | нет |
@@ -132,8 +135,8 @@ flowchart TD
     P --> Q{Оценка}
     Q -->|score 0| R[analysis_failed]
     Q -->|ниже порога| S[analyzed_low]
-    Q -->|проходит| T[Отправка в Telegram]
-    T --> U[sent или send_failed]
+    Q -->|проходит| T[Отправка частями через SendAndRecordAsync]
+    T --> U[sent — все части / send_failed — сбой части]
     P -->|исключение| X{Тип исключения}
     X -->|сетевая / 401| STOP[Остановка прогона, new]
     X -->|другое| R
@@ -151,15 +154,15 @@ flowchart TD
 
 | Статус | Где ставится | Что дальше |
 |---|---|---|
-| `new` | до анализа — [Program.cs:343](../src/AiRecruiter/Program.cs#L343) | не входит в `GetLinksToSkip`; обновляется ветками анализа; сетевая остановка оставляет `new` без списания попытки — [ADR-0013](adr/0013-network-errors-stop-run.md), [Program.cs:413-421](../src/AiRecruiter/Program.cs#L413-L421) |
+| `new` | до анализа — [Program.cs:343](../src/AiRecruiter/Program.cs#L343) | не входит в `GetLinksToSkip`; обновляется ветками анализа; сетевая остановка оставляет `new` без списания попытки — [ADR-0013](adr/0013-network-errors-stop-run.md), [Program.cs:416-424](../src/AiRecruiter/Program.cs#L416-L424) |
 | `seen` | legacy: только старые строки, новые с ним не создаются | попадает в `GetLinksToSkip`, не парсится заново |
 | `filtered_stopword` | до GigaChat — [Program.cs:316-326](../src/AiRecruiter/Program.cs#L316-L326) | в `GetLinksToSkip`, не анализируется повторно |
 | `filtered_salary` | до GigaChat — [Program.cs:328-339](../src/AiRecruiter/Program.cs#L328-L339) | в `GetLinksToSkip`, не анализируется повторно |
-| `analysis_failed` | анализ без описания или провал — [Program.cs:351-368](../src/AiRecruiter/Program.cs#L351-L368), не-сетевое исключение — [Program.cs:427-444](../src/AiRecruiter/Program.cs#L427-L444) | не попадает в `GetLinksToSkip` — [VacancyRepository.cs:475-488](../src/AiRecruiter/Storage/VacancyRepository.cs#L475-L488); переанализируется при следующем появлении в выдаче; `attempts + 1`; после 3 неудач → `analysis_abandoned` |
+| `analysis_failed` | анализ без описания или провал — [Program.cs:351-368](../src/AiRecruiter/Program.cs#L351-L368), не-сетевое исключение — [Program.cs:430-447](../src/AiRecruiter/Program.cs#L430-L447) | не попадает в `GetLinksToSkip` — [VacancyRepository.cs:475-488](../src/AiRecruiter/Storage/VacancyRepository.cs#L475-L488); переанализируется при следующем появлении в выдаче; `attempts + 1`; после 3 неудач → `analysis_abandoned` |
 | `analysis_abandoned` | 3 неудачных попытки: в `SaveAnalysis` — [VacancyRepository.cs:352-432](../src/AiRecruiter/Storage/VacancyRepository.cs#L352-L432) или sweep на старте — [VacancyRepository.cs:217-231](../src/AiRecruiter/Storage/VacancyRepository.cs#L217-L231) | терминальный: в `GetLinksToSkip`, в Telegram не уходит, попытки не списываются; возврат — SQL в [README.md](../README.md) |
 | `analyzed_low` | оценка ниже порога — [Program.cs:369-385](../src/AiRecruiter/Program.cs#L369-L385) | в `GetLinksToSkip`, в Telegram не отправляется |
-| `analyzed_ok` | оценка не ниже порога — [Program.cs:387-412](../src/AiRecruiter/Program.cs#L387-L412) | живёт только между `SaveAnalysis` и `SetStatus` в одной итерации цикла |
-| `sent` / `send_failed` | результат отправки — [Program.cs:403](../src/AiRecruiter/Program.cs#L403) | обе попадают в повторную отправку из сохранённого результата — [VacancyRepository.cs:494-527](../src/AiRecruiter/Storage/VacancyRepository.cs#L494-L527) |
+| `analyzed_ok` | оценка не ниже порога — [Program.cs:386-414](../src/AiRecruiter/Program.cs#L386-L414) | живёт только между `SaveAnalysis` и `SetStatus` в одной итерации цикла |
+| `sent` / `send_failed` | итог `SendAndRecordAsync` после всех частей — [Program.cs:606-616](../src/AiRecruiter/Program.cs#L606-L616): `sent` — доставлены все части, `send_failed` — сбой части, оставшиеся не отправляются, следующий прогон повторяет все части с первой ([ADR-0017](adr/0017-telegram-message-split.md)) | обе попадают в повторную отправку из сохранённого результата — [VacancyRepository.cs:490-549](../src/AiRecruiter/Storage/VacancyRepository.cs#L490-L549) |
 
 Строки статусов — константы [VacancyStatus.cs](../src/AiRecruiter/Storage/VacancyStatus.cs);
 полный список — `VacancyStatus.All`; строковые литералы статусов в C# не
@@ -250,14 +253,14 @@ sweep `analysis_failed` с `attempts >= 3` → `analysis_abandoned` выполн
 отсутствие номера даёт `ArgumentException` (независимого `MAX+1` по
 `purpose = repair` нет). `SaveLlmCall` обрезает `raw_response` до 65 536
 байт UTF-8 без разрыва символа и вставляет строку в одной транзакции —
-[VacancyRepository.cs:540-591](../src/AiRecruiter/Storage/VacancyRepository.cs#L540-L591),
+[VacancyRepository.cs:562-613](../src/AiRecruiter/Storage/VacancyRepository.cs#L562-L613),
 обрезка —
-[VacancyRepository.cs:679-699](../src/AiRecruiter/Storage/VacancyRepository.cs#L679-L699).
+[VacancyRepository.cs:701-721](../src/AiRecruiter/Storage/VacancyRepository.cs#L701-L721).
 `SavePromptVersion` и `SaveCandidateProfile` пишут через `INSERT OR IGNORE` —
-[VacancyRepository.cs:613-631](../src/AiRecruiter/Storage/VacancyRepository.cs#L613-L631),
-[VacancyRepository.cs:638-655](../src/AiRecruiter/Storage/VacancyRepository.cs#L638-L655).
+[VacancyRepository.cs:634-652](../src/AiRecruiter/Storage/VacancyRepository.cs#L634-L652),
+[VacancyRepository.cs:659-676](../src/AiRecruiter/Storage/VacancyRepository.cs#L659-L676).
 Счётчик попыток —
-[VacancyRepository.cs:601-606](../src/AiRecruiter/Storage/VacancyRepository.cs#L601-L606).
+[VacancyRepository.cs:622-627](../src/AiRecruiter/Storage/VacancyRepository.cs#L622-L627).
 
 Анализатор после каждого логического вызова формирует результат вызова
 `GigaChatCallResult` —
@@ -276,7 +279,7 @@ sweep `analysis_failed` с `attempts >= 3` → `analysis_abandoned` выполн
 [Program.cs:347-349](../src/AiRecruiter/Program.cs#L347-L349) — и на каждый
 результат вызова sink пишет строку `llm_calls` сразу после логического
 вызова (метод `Record` —
-[Program.cs:698-748](../src/AiRecruiter/Program.cs#L698-L748)); строка есть
+[Program.cs:726-776](../src/AiRecruiter/Program.cs#L726-L776)); строка есть
 и при сетевой остановке прогона, потому что анализатор фиксирует результат
 до выброса исключения, включая `HttpRequestException` POST и сбой OAuth
 после уже сделанного POST. Номер попытки: у анализа — `MAX(attempt_no)+1` по
@@ -289,13 +292,13 @@ analysis контекст текущей попытки инвалидирует
 промпт рубрики, repair — статическая инструкция ремонта), для иных `purpose`
 версии пока не заводятся; `candidate_profiles` — полный текст сводки по
 hash; вставка `INSERT OR IGNORE` —
-[Program.cs:781-799](../src/AiRecruiter/Program.cs#L781-L799). Ошибка записи
+[Program.cs:809-827](../src/AiRecruiter/Program.cs#L809-L827). Ошибка записи
 журнала не меняет исход анализа: строка не создаётся, причина пишется в лог
 приложения без `prompt_text` и содержимого ответов. Суммы токенов за прогон
 sink копит по записанным вызовам; NULL в токен-колонках суммы не меняет;
 строка `[ИТОГ]` печатает их одной строкой —
-[Program.cs:589-595](../src/AiRecruiter/Program.cs#L589-L595),
-вызов — [Program.cs:476-480](../src/AiRecruiter/Program.cs#L476-L480).
+[Program.cs:592-598](../src/AiRecruiter/Program.cs#L592-L598),
+вызов — [Program.cs:479-483](../src/AiRecruiter/Program.cs#L479-L483).
 
 ## Поля
 
@@ -304,7 +307,7 @@ sink копит по записанным вызовам; NULL в токен-к�
 | `employer_id` | TEXT NULL | идентификатор работодателя | из ссылки компании — [HhParser.cs:391](../src/AiRecruiter/Parsers/HhParser.cs#L391), извлечение — [HhParser.cs:1576-1603](../src/AiRecruiter/Parsers/HhParser.cs#L1576-L1603) |
 | `score` | INTEGER NULL | оценка GigaChat 1..10 | [JobAnalyzer.cs:1160](../src/AiRecruiter/Analyzers/JobAnalyzer.cs#L1160) |
 | `first_seen` | TEXT NOT NULL | время первой записи в БД | [Program.cs:314](../src/AiRecruiter/Program.cs#L314) |
-| `analyzed_at` | TEXT NULL | время анализа или отправки | [Program.cs:547](../src/AiRecruiter/Program.cs#L547), [VacancyRepository.cs:437-443](../src/AiRecruiter/Storage/VacancyRepository.cs#L437-L443) |
+| `analyzed_at` | TEXT NULL | время анализа или отправки | [Program.cs:550](../src/AiRecruiter/Program.cs#L550), [VacancyRepository.cs:437-443](../src/AiRecruiter/Storage/VacancyRepository.cs#L437-L443) |
 | `tech_stack` | TEXT NULL | стек из описания вакансии | [HhParser.cs:686](../src/AiRecruiter/Parsers/HhParser.cs#L686) |
 | `experience` | TEXT NULL | опыт по белому списку | [HhParser.cs:393-443](../src/AiRecruiter/Parsers/HhParser.cs#L393-L443) |
 | `employment` | TEXT NULL | тип занятости | [HhParser.cs:501-526](../src/AiRecruiter/Parsers/HhParser.cs#L501-L526) |
@@ -317,14 +320,14 @@ sink копит по записанным вызовам; NULL в токен-к�
 ### Поля журнала llm_calls
 
 Все поля заполняются в `SaveLlmCall` —
-[VacancyRepository.cs:540-591](../src/AiRecruiter/Storage/VacancyRepository.cs#L540-L591);
+[VacancyRepository.cs:562-613](../src/AiRecruiter/Storage/VacancyRepository.cs#L562-L613);
 семантика полей — [ADR-0014](adr/0014-llm-calls-journal.md).
 
 | Поле | Тип | Смысл |
 |---|---|---|
 | `id` | INTEGER PK | автоприращение |
 | `link` | TEXT NOT NULL | ссылка на вакансию |
-| `attempt_no` | INTEGER NOT NULL | номер попытки анализа: `analysis` — `MAX(attempt_no)+1` по `(link, purpose = analysis)`, вариант B — [VacancyRepository.cs:662-672](../src/AiRecruiter/Storage/VacancyRepository.cs#L662-L672); `repair` переиспользует номер попытки своего анализа — [VacancyRepository.cs:540-591](../src/AiRecruiter/Storage/VacancyRepository.cs#L540-L591); `vacancies.attempts` не читается |
+| `attempt_no` | INTEGER NOT NULL | номер попытки анализа: `analysis` — `MAX(attempt_no)+1` по `(link, purpose = analysis)`, вариант B — [VacancyRepository.cs:684-694](../src/AiRecruiter/Storage/VacancyRepository.cs#L684-L694); `repair` переиспользует номер попытки своего анализа — [VacancyRepository.cs:562-613](../src/AiRecruiter/Storage/VacancyRepository.cs#L562-L613); `vacancies.attempts` не читается |
 | `call_no` | INTEGER NOT NULL | 1 — анализ, 2 — repair; для `letter` — 1 |
 | `purpose` | TEXT NOT NULL | `analysis` / `repair` / `letter` — константы [VacancyRepository.cs:77-88](../src/AiRecruiter/Storage/VacancyRepository.cs#L77-L88) |
 | `prompt_version` | TEXT NOT NULL | версия system-промпта, `sha256-<16 hex>` из `prompt_versions` |
@@ -332,7 +335,7 @@ sink копит по записанным вызовам; NULL в токен-к�
 | `request_model` | TEXT NOT NULL | модель запроса |
 | `response_model` | TEXT NULL | модель из ответа |
 | `prompt_text` | TEXT NULL | user-сообщение; только в БД, не в логах |
-| `raw_response` | TEXT NULL | сырой ответ неудачных, брошенных и повторных вызовов; обрезается до 65 536 байт UTF-8 без разрыва символа — [VacancyRepository.cs:679-699](../src/AiRecruiter/Storage/VacancyRepository.cs#L679-L699) |
+| `raw_response` | TEXT NULL | сырой ответ неудачных, брошенных и повторных вызовов; обрезается до 65 536 байт UTF-8 без разрыва символа — [VacancyRepository.cs:700-720](../src/AiRecruiter/Storage/VacancyRepository.cs#L700-L720) |
 | `prompt_tokens` | INTEGER NULL | токены запроса |
 | `completion_tokens` | INTEGER NULL | токены ответа |
 | `total_tokens` | INTEGER NULL | всего токенов |
@@ -349,17 +352,14 @@ sink копит по записанным вызовам; NULL в токен-к�
 ## Известные расхождения с решениями
 
 - `GetPendingSendRetries` сортирует по `analyzed_at` с tie-break по `link` —
-  [VacancyRepository.cs:494-527](../src/AiRecruiter/Storage/VacancyRepository.cs#L494-L527);
+  [VacancyRepository.cs:516-549](../src/AiRecruiter/Storage/VacancyRepository.cs#L516-L549);
   порядок при равных метках детерминирован с 3.2a.
 - `GetScoreDistribution` —
   [VacancyRepository.cs:459](../src/AiRecruiter/Storage/VacancyRepository.cs#L459)
   — вызывается только из тестов; гистограмма в итоговом отчёте считается в
   памяти — [Program.cs:293](../src/AiRecruiter/Program.cs#L293),
-  [Program.cs:468](../src/AiRecruiter/Program.cs#L468); исправление —
+  [Program.cs:470](../src/AiRecruiter/Program.cs#L470); исправление —
   технический бэклог после 3.6 в [roadmap](roadmap.md).
-- Telegram не разбивает сообщения длиннее 4096 —
-  [TelegramNotifier.cs:78-99](../src/AiRecruiter/Notifiers/TelegramNotifier.cs#L78-L99);
-  исправление — [roadmap 3.2a, шаг 8](roadmap.md).
 - Контакты `Contacts:Fio/Tg/Phone/Email` проверяются на старте —
   [Program.cs:119-143](../src/AiRecruiter/Program.cs#L119-L143) — и в анализатор
   не передаются; письмо — [roadmap 3.3](roadmap.md)

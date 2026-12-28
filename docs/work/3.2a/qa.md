@@ -29,7 +29,7 @@
 - **PASS** — схема с нуля, 17 колонок `llm_calls`, таблицы и индексы по `link`, `created_at` и `(status, analyzed_at)`: [тесты схемы и индексов](../../../tests/AiRecruiter.Tests/LlmJournalTests.cs#L110-L153), [DDL](../../../src/AiRecruiter/Storage/VacancyRepository.cs#L233-L271).
 - **PASS** — `UNIQUE(link, purpose, attempt_no, call_no)` отклоняет конфликт; `letter(1,1)` не конфликтует с `analysis(1,1)`: [тесты уникальности](../../../tests/AiRecruiter.Tests/LlmJournalTests.cs#L204-L236).
 - **PASS** — UTF-8 обрезка до лимита без разрыва кириллицы и четырёхбайтового emoji; граничный размер и `NULL` проверены: [тесты raw_response](../../../tests/AiRecruiter.Tests/LlmJournalTests.cs#L298-L332).
-- **PASS** — `prompt_versions` и `candidate_profiles` сохраняют первую запись через `INSERT OR IGNORE`; одна запись на hash: [тесты справочников](../../../tests/AiRecruiter.Tests/LlmJournalTests.cs#L335-L367), [методы записи](../../../src/AiRecruiter/Storage/VacancyRepository.cs#L613-L655).
+- **PASS** — `prompt_versions` и `candidate_profiles` сохраняют первую запись через `INSERT OR IGNORE`; одна запись на hash: [тесты справочников](../../../tests/AiRecruiter.Tests/LlmJournalTests.cs#L335-L367), [методы записи](../../../src/AiRecruiter/Storage/VacancyRepository.cs#L634-L676).
 - **PASS** — повторный `Initialize` сохраняет схему и данные; миграция legacy-БД не теряет строки: [тесты идемпотентности и миграции](../../../tests/AiRecruiter.Tests/LlmJournalTests.cs#L369-L452).
 - **PASS** — `attempt_no = MAX+1` считается независимо по `(link, purpose)`; `vacancies.attempts` не читается и не меняется: [тесты счётчика и repair-контракта](../../../tests/AiRecruiter.Tests/LlmJournalTests.cs#L238-L295), [реализация записи](../../../src/AiRecruiter/Storage/VacancyRepository.cs#L540-L606), [SQL MAX по `(link, purpose)`](../../../src/AiRecruiter/Storage/VacancyRepository.cs#L662-L672).
 - **PASS** — в исходниках обнаружена одна точка `INSERT INTO llm_calls`: [SaveLlmCall](../../../src/AiRecruiter/Storage/VacancyRepository.cs#L540-L591).
@@ -499,3 +499,347 @@ GigaChat не менялись. Тесты не обращаются к сети
 - `dotnet-acceptance` — build 0/0, tests 198/0/0, format exit 0,
   check-docs без WARNING; real-data команды агентом не запускались;
   fixtures по условию не требовались.
+
+### Правка якоря шага 7 — 2026-12-28
+
+Якорь методов `SavePromptVersion` и `SaveCandidateProfile` обновлён
+с `VacancyRepository.cs#L613-L655` на `#L634-L676` после сдвига
+строк в шаге 8; содержание исторической секции не менялось.
+
+## Шаг 8, приёмка (3.2a-E2)
+
+**ID:** `3.2a-E2-S5-T1`.
+**Вердикт: PASS.** Полный набор пройден; DoD шага 8 подтверждён.
+**Загружены:** `qa-verification`, `dotnet-acceptance`.
+
+### Preflight
+
+- `git rev-parse --short HEAD` — `66d0cc5`, совпал с ожидаемым.
+- `git status --short` — ожидаемые изменения S1–S5, без посторонних;
+  моя правка — только этот `qa.md`. Чужие журналы не менялись.
+
+### Полный набор: команды и фактический результат
+
+| Команда | Фактический результат |
+|---|---|
+| `dotnet build AiRecruiter.slnx -c Release --nologo --no-incremental -p:TreatWarningsAsErrors=true` | **PASS**, exit 0; предупреждений 0, ошибок 0. |
+| `dotnet test AiRecruiter.slnx -c Release --no-build --nologo` | **PASS**, exit 0; 233 пройдено, 0 не пройдено, 0 пропущено. |
+| `dotnet format AiRecruiter.slnx --verify-no-changes --no-restore` | **PASS**, exit 0; вывода нет. |
+| `bash scripts/check-docs.sh` | **PASS**, exit 0; вывода нет, 0 WARNING. |
+| `bash scripts/check-docs.sh "" docs/work/3.2a/qa.md` | **PASS**, exit 0; вывода нет, 0 WARNING после добавления этой секции. |
+| `git diff --check` | **PASS**, exit 0; замечаний о пробелах нет. |
+
+Базовые 198 + 35 новых кейсов = 233: `TelegramMessageTests` — 14,
+`TelegramNotifierSendTests` — 6, `TelegramSendFlowTests` — 12
+(8 методов с Theory), новые тесты `VacancyRepositoryTests` — 3.
+
+`--parse-samples tests/Fixtures` — **не запускалась**: парсер, фикстуры
+и формат ответа GigaChat не менялись, по карточке не требуется.
+`--parse-samples samples` и `--replay-failed failed_responses` —
+**не проверено**: real-data-проверки этой задачей не требуются и
+выполняются только владельцем вне агентной сессии. Каталоги не читались
+и не создавались. Живых Telegram-отправок не было.
+
+### DoD шага 8 — независимые проверки
+
+- **PASS — сообщение:** [TelegramMessage.Build и тесты](../../../src/AiRecruiter/Notifiers/TelegramMessage.cs#L31-L80),
+  [TelegramMessageTests](../../../tests/AiRecruiter.Tests/TelegramMessageTests.cs#L27-L199).
+  Порядок и подписи полей, fallback метки, пустые поля, HTML-экранирование,
+  письмо в `blockquote expandable`, заглушка письма и замена литеральных
+  `\n` покрыты.
+- **PASS — лимит 4096:** [Split](../../../src/AiRecruiter/Notifiers/TelegramMessage.cs#L91-L151),
+  [тесты разбивки](../../../tests/AiRecruiter.Tests/TelegramMessageTests.cs#L201-L363).
+  Проверены точный лимит, границы строк, сохранность текста, худший случай,
+  одиночная длинная строка, суррогатная пара, несколько частей и пустые
+  хвосты; обрезки нет.
+- **PASS — транспорт:** [TelegramNotifier](../../../src/AiRecruiter/Notifiers/TelegramNotifier.cs#L65-L152),
+  [тесты частей](../../../tests/AiRecruiter.Tests/TelegramNotifierSendTests.cs#L18-L120).
+  Один `sendMessage` POST-путь (grep: 1), alert идёт одним сообщением с
+  прежним флагом preview и не проходит через `Split`; пустой список даёт
+  `false`, первый `false` останавливает отправку, исключения делегата
+  пробрасываются. Проверка реального HTTP не выполнялась.
+- **PASS — retry-хранилище:** [PendingSend и SELECT](../../../src/AiRecruiter/Storage/VacancyRepository.cs#L490-L548),
+  [добавленные проверки](../../../tests/AiRecruiter.Tests/VacancyRepositoryTests.cs#L635-L719).
+  Record содержит 12 полей; SELECT читает четыре новые колонки;
+  `WHERE` и `ORDER BY analyzed_at, link` сохранены. Схема БД не менялась
+  (в diff DDL-операций нет).
+- **PASS — единый поток:** [основная отправка](../../../src/AiRecruiter/Program.cs#L399-L414),
+  [SendAndRecord и retry](../../../src/AiRecruiter/Program.cs#L606-L672),
+  [flow-тесты](../../../tests/AiRecruiter.Tests/TelegramSendFlowTests.cs#L50-L199).
+  Метка задаётся в одном месте, `sent`/`send_failed` записываются после
+  результата отправки; retry переносит четыре поля, пропускает пустые,
+  обрабатывает порог и повтор после сбоя с первой части.
+- **PASS — офлайн и неизменность существующих тестов:** новые тесты
+  используют чистые функции, fake-делегаты и временную БД; сетевых
+  отправок и GigaChat нет. `git diff -- tests/` показывает только
+  87 добавленных строк в `VacancyRepositoryTests.cs`, удалений нет;
+  остальные три тестовых файла новые.
+- **PASS — логи:** исходник проверен поиском по ссылкам на токен и текст
+  письма; они не передаются в лог. Лог отправки содержит длины/счётчики,
+  токен используется в URL запроса. Содержимое вакансии и письма в лог
+  не записывается.
+- **PASS — документы:** ADR-0017 — 59 строк, нужные разделы и
+  альтернативы есть; якоря сверены с реализацией. Architecture описывает
+  модули, поток, retry и статусы; расхождение о лимите 4096 удалено.
+  CHANGELOG — `[Unreleased]`, без метки «Документация:»; decisions
+  указывает на ADR-0017. `README.md` и `AGENTS.md` не изменены.
+  Roadmap не менялся: шаг 8 остаётся `planned` до фиксации PASS и
+  последующего обновления статуса.
+- **PASS — границы:** `git status --short` содержит только файлы,
+  ожидаемые карточкой, и `qa.md`; в `src/` изменены только
+  `TelegramNotifier.cs`, `TelegramMessage.cs`, `Program.cs`,
+  `VacancyRepository.cs`. `git diff --stat` — 13 tracked-файлов,
+  1484 insertions(+), 147 deletions(-); новые ADR, `TelegramMessage` и
+  три тестовых файла отображаются как untracked в статусе. Объём —
+  в пределах S1–S5.
+  Коммит, tag и push не выполнялись.
+
+### TDD и Q5
+
+По отчёту `coder.md`, S1–S4 прошли test-first red→green: S1 — 14,
+S2 — 6, S3 — 3 новых теста (в green также прошёл существующий
+регрессионный тест), S4 — 12 кейсов. В S2 первоначально сломался один
+новый тест из-за снимка списка; автор исправил тест и повторил green
+6/6. Код и тесты для повторного red не откатывались.
+
+- Wall-time по ролям: не измерялся.
+- Раунды доработки по handoff: 0.
+- PASS с первой попытки: да, полный набор tester прошёл без повторов.
+- Работа coder по S5 была прервана на финальной проверке и возобновлена
+  в том же сеансе.
+- Лимиты шагов: не переданы / не измерены.
+
+**Баг-репорты:** нет.
+**Blocking:** нет.
+**Next:** оркестратору — продолжить цепочку reviewer/security; затем
+зафиксировать закрытие шага и обновить статус roadmap после PASS.
+
+## Шаг 8, приёмка раунда 1 — 3.2a-E2
+
+**Вердикт: PASS** по B1/S1/N1 и повторному полному набору.
+**Загружены:** `qa-verification`, `dotnet-acceptance`.
+
+### Preflight
+
+- `git rev-parse --short HEAD` — `66d0cc5`, совпал с карточкой.
+- `git status --short` — изменения шага 8 и раунда 1 соответствуют
+  `coder.md`; посторонних файлов нет. Изменения этого отчёта — только
+  `docs/work/3.2a/qa.md`. Чужие журналы не менялись.
+
+### Полный набор: команды и фактический результат
+
+| Команда | Фактический результат |
+|---|---|
+| `dotnet build AiRecruiter.slnx -c Release --nologo --no-incremental -p:TreatWarningsAsErrors=true` | **PASS**, exit 0; предупреждений 0, ошибок 0. |
+| `dotnet test AiRecruiter.slnx -c Release --no-build --nologo` | **PASS**, exit 0; 238 пройдено, 0 не пройдено, 0 пропущено. |
+| `dotnet format AiRecruiter.slnx --verify-no-changes --no-restore` | **PASS**, exit 0; вывода нет. |
+| `bash scripts/check-docs.sh` | **PASS по критерию раунда**, exit 0; ровно 2 WARNING, оба в `docs/work/3.2a/review.md`, прочие файлы без WARNING. |
+| `git diff --check` | **PASS**, exit 0; замечаний нет. |
+
+Тестов было 233 на первичной приёмке шага; прирост +5 — новые
+`Split_ExactLimitTrailingNewline_NoEmptyPart`,
+`Split_BlockquoteFits_JoinedToCurrentPart`,
+`Split_Blockquote_MovedToNextPart_WhenNotFit`,
+`Split_LetterOverLimit_Rewrap_BalancedTags` и
+`Split_BlockOverflow_SingleLineHardSplit_SurrogateSafe`.
+В `TelegramMessageTests.cs` сейчас 19 методов: прежние 14 и эти 5.
+
+`check-docs.sh` вывел ровно два ожидаемых WARNING: ссылки
+`review.md` на `TelegramMessage.cs` (`#L131-L140` и `#L112-L114`)
+ссылаются на пустые строки после фикса. Это внешний дефект журнала
+reviewer, не дефект раунда; по критерию карточки не считается FAIL.
+Остальные проверенные документы WARNING не дают.
+
+### Независимая проверка исправлений и границ
+
+- **PASS B1** — `SplitLines` добавляет хвост только при
+  `tail.Length > 0 && tail != "\n"`
+  ([TelegramMessage.cs:182-199](../../../src/AiRecruiter/Notifiers/TelegramMessage.cs#L182-L199)).
+  Регрессия ровно на 4096 символов плюс завершающий `\n` проверяет одну
+  непустую часть ([тест](../../../tests/AiRecruiter.Tests/TelegramMessageTests.cs#L366-L375));
+  другие тесты Split также проверяют отсутствие пустых частей.
+- **PASS S1** — обычная разбивка вне письма остаётся по строкам.
+  Блок помещается в текущую часть или целиком переносится в следующую;
+  блок длиннее 4096 режется по бюджету 4060 символов (4096 минус
+  36-символьная обёртка), сегменты получают собственные сбалансированные
+  теги ([Split](../../../src/AiRecruiter/Notifiers/TelegramMessage.cs#L102-L163),
+  [сегментация](../../../src/AiRecruiter/Notifiers/TelegramMessage.cs#L211-L278)).
+  Тесты проверяют все три сценария, сохранность буквенного содержимого,
+  баланс тегов и целостность суррогатных пар
+  ([тесты](../../../tests/AiRecruiter.Tests/TelegramMessageTests.cs#L378-L504)).
+  При принудительном разрезе длинной строки тест явно фиксирует
+  разделительный `\n` на границе частей; исходные символы не теряются.
+- **PASS N1** — XML-комментарий `PendingSend` описывает nullable
+  `Score` и SQL-фильтр `score IS NOT NULL`; поле записи осталось `int?`
+  ([VacancyRepository.cs:490-508](../../../src/AiRecruiter/Storage/VacancyRepository.cs#L490-L508)).
+  В `coder.md` раунда 1 зафиксировано изменение комментария, не record.
+- **PASS по заявленному scope раунда** — журнал coder указывает, что
+  `TelegramNotifier.cs` и `Program.cs` в раунде 1 не менялись; их diff
+  относительно HEAD включает реализацию шага 8. `git diff --numstat
+  HEAD -- tests/` показывает только добавление `VacancyRepositoryTests.cs`
+  (+87/-0), удалений нет.
+- **НЕ ПРОВЕРЕНО — точная неизменность тел прежних 14 методов**
+  `TelegramMessageTests`: файл untracked с шага 8, отдельного Git-базиса
+  до раунда нет. Журнал coder фиксирует append пяти тестов; сейчас в файле
+  19 методов, и полный тестовый прогон зелёный.
+- **PASS — документы** — ADR-0017 содержит 60 строк и фиксирует
+  атомарность/re-wrap; описание `Split` в architecture и CHANGELOG
+  согласовано с кодом, дублирующей записи шага 8 не обнаружено.
+  Ссылки ADR на `TelegramMessage.cs` соответствуют реализациям
+  ([ADR-0017](../../adr/0017-telegram-message-split.md#L21-L58),
+  [architecture](../../architecture.md#L104-L106)).
+- **PASS — объём** — список изменений соответствует шагу 8 и раунду 1;
+  `TelegramNotifier.cs`, `Program.cs`, схема, промпт и чужие журналы
+  раундом 1 не редактировались. Git commit/tag/push не выполнялись.
+
+### TDD, real-data и Q5
+
+- Red подтверждён до прерывания по записи coder: 4 не пройдено,
+  15 пройдено из 19; B1 и три сценария разрыва блока воспроизводились.
+  Красную фазу повторно не запускал: откат кода/тестов запрещён.
+- Green независимо подтверждён этим полным прогоном: 238 пройдено,
+  включая 19 `TelegramMessageTests`; целевой green 19/19 также записан
+  coder-ом.
+- `--parse-samples tests/Fixtures` не запускался: парсер, фикстуры и
+  формат ответа GigaChat не менялись, проверка не требуется.
+- `--parse-samples samples` и `--replay-failed failed_responses` —
+  **не проверено**: выполняет только владелец вне агентной сессии;
+  раундом не требовались. Каталоги не читались и не создавались.
+  Живых Telegram-отправок не было.
+- Q5, раунд доработки 1: coder-deep прервался без отчёта на финале и
+  возобновлён тем же сеансом; red подтверждён до прерывания, green —
+  coder-ом и tester-ом; PASS с первой попытки — нет (ревью
+  REQUEST_CHANGES); wall-time и лимиты — не передано / не измерено.
+
+**Баг-репорты:** новых дефектов B1/S1/N1 не выявлено.
+**Blocking:** нет по коду и тестовому прогону. Тела прежних 14 методов
+не проверены отдельно из-за отсутствия Git-базиса; два WARNING ограничены
+`review.md` и учтены как ожидаемый внешний дефект.
+**Next:** оркестратору учесть ограничение diff; reviewer обновляет
+устаревшие якоря при повторном ревью.
+
+## Шаг 8, приёмка раунда 2 — 3.2a-E2
+
+**Вердикт: BLOCKED.** Фикс SEC-8-01 и полный тестовый набор прошли;
+неизменность содержимого прежних 19 тестов независимо не подтверждена.
+**Загружены:** `qa-verification`, `dotnet-acceptance`.
+
+### Preflight
+
+- `git rev-parse --short HEAD` — `66d0cc5`, совпал с карточкой.
+- `git status --short` — ожидаемые изменения шага 8 и раундов 1–2;
+  посторонних файлов не обнаружено. Моя запись и одна правка якоря —
+  только в этом `qa.md`; чужие журналы не менялись.
+
+### Полный набор: команды и фактический результат
+
+| Команда | Фактический результат |
+|---|---|
+| `dotnet build AiRecruiter.slnx -c Release --nologo --no-incremental -p:TreatWarningsAsErrors=true` | **PASS**, exit 0; предупреждений 0, ошибок 0. |
+| `dotnet test AiRecruiter.slnx -c Release --no-build --nologo` | **PASS**, exit 0; 245 пройдено, 0 не пройдено, 0 пропущено. |
+| `dotnet format AiRecruiter.slnx --verify-no-changes --no-restore` | **PASS**, exit 0; вывода нет. |
+| `bash scripts/check-docs.sh` | **FAIL первично:** 7 WARNING (6 в `review.md`, 1 в `qa.md` на устаревший якорь). После правки якоря повторный запуск: **PASS по критерию**, ровно 6 WARNING, все в `review.md`; другие файлы — без WARNING. |
+| `bash scripts/check-docs.sh "" docs/work/3.2a/qa.md` | **PASS**, exit 0; WARNING нет после добавления секции раунда 2. |
+| `git diff --check` | **PASS**, exit 0; замечаний нет. |
+
+Было 238 тестов после раунда 1; прирост +7 — семь новых
+`TelegramMessageTests`, итого 26 методов в файле. Новые тесты:
+`Split_SingleLine_EntityAtCut_MovedToNextPart`,
+`Split_SingleLine_NumericEntityAtCut_MovedToNextPart`,
+`Split_SingleLine_EntityInsidePart_KeepsHardSplit`,
+`Split_SingleLine_SurrogateBeforeEntityAtCut_PairIntact`,
+`Split_SingleLine_AmpersandAtStart_NoSemicolon_Terminates`,
+`Split_LetterRewrap_EntityAtCut_MovedToNextSegment` и
+`Split_LetterRewrap_EntityInsideSegment_KeepsHardSplit`
+([тесты](../../../tests/AiRecruiter.Tests/TelegramMessageTests.cs#L506-L638)).
+
+### Независимые проверки раунда 2
+
+- **PASS — SEC-8-01, одиночная строка:** после защиты суррогатной пары
+  `FindSplitEnd` передаёт границу в `AdjustCutToEntity`
+  ([TelegramMessage.cs:326-371](../../../src/AiRecruiter/Notifiers/TelegramMessage.cs#L326-L371)).
+  Если `&` до границы не закрыт `;`, граница сдвигается на `&`;
+  сущность целиком переходит в следующую часть.
+- **PASS — SEC-8-01, re-wrap письма:** та же защита применяется после
+  коррекции суррогатной пары в `SplitBlockContent`
+  ([TelegramMessage.cs:234-247](../../../src/AiRecruiter/Notifiers/TelegramMessage.cs#L234-L247)).
+  Тесты границы проверяют также `&lt;`, числовую сущность, сущность внутри
+  части и entity-safe сегментацию переполненного письма.
+- **PASS — порядок защит:** в обоих hard-split путях коррекция пары
+  выполняется перед `AdjustCutToEntity`; тест с emoji перед сущностью
+  проверяет цельность пары и перенос сущности
+  ([TelegramMessageTests.cs:550-565](../../../tests/AiRecruiter.Tests/TelegramMessageTests.cs#L550-L565)).
+- **PASS — лимит и завершение:** обратный сдвиг не увеличивает часть;
+  тесты на разрез сущностей и сегментацию проверяют лимит частей. Тест
+  `AmpersandAtStart` подтверждает завершение, отсутствие пустых частей
+  и сохранение текста; остаточный случай указан в
+  [ADR-0017](../../adr/0017-telegram-message-split.md#L56-L59).
+- **PASS — green:** полный прогон 245/245 включает все 26 методов
+  `TelegramMessageTests`. Фазу red повторно не запускал: откат
+  реализации запрещён. По отчёту coder red был `4 failed / 22 passed`
+  на первоначальных фикстурах; два пограничных теста затем скорректированы
+  до red, эту фазу после коррекции отдельно не повторяли.
+- **НЕ ПРОВЕРЕНО — содержимое прежних 19 методов не изменено:** файл
+  `TelegramMessageTests.cs` остаётся untracked с начала шага 8, Git-базиса
+  до раунда 2 нет. В текущем файле прежние методы находятся до строки 504,
+  семь новых добавлены с 507-й; зелёный прогон не доказывает тождество
+  прежних тел. Утверждение coder-а о append-only независимо подтвердить
+  сравнением не удалось.
+- **НЕ ПРОВЕРЕНО — изменения `TelegramNotifier.cs`, `Program.cs` и
+  `VacancyRepository.cs` именно между раундами:** рабочее дерево содержит
+  незафиксированный результат всего шага 8, поэтому `git diff HEAD`
+  объединяет раунды и исходную реализацию; coder сообщает, что эти файлы
+  в раунде 2 не менялись.
+- **НЕ ПРОВЕРЕНО — неизменность других тестов именно в раунде 2:**
+  `git diff --numstat HEAD -- tests/` показывает только известное
+  добавление 87 строк в `VacancyRepositoryTests.cs` из шага 8; два других
+  тестовых файла шага 8 untracked. Отдельной Git-базы после раунда 1 нет.
+- **PASS — ADR и документация:** ADR-0017 — 60 строк; правило entity-safe
+  разреза и остаточный случай `&` в начале окна присутствуют
+  ([ADR-0017](../../adr/0017-telegram-message-split.md#L21-L59)).
+  Architecture описывает защиту сущностей ([строка 105](../../architecture.md#L105));
+  CHANGELOG фиксирует её в записи шага 8
+  ([строки 93-99](../../../CHANGELOG.md#L93-L99)), дублирующей записи
+  не обнаружены.
+- **PASS — якорь этого отчёта:** в прежней секции раунда 1 обновлена
+  только ссылка `TelegramMessage.cs#L118-L160` на `#L102-L163`;
+  текст секции не менялся. Проверка `qa.md` после append — exit 0,
+  WARNING нет. Последний полный запуск сообщает ровно шесть WARNING в
+  `review.md`; они остаются периметром reviewer.
+- **НЕ ПРОВЕРЕНО — real-data и внешняя отправка:** fixtures не требуются,
+  так как парсер, фикстуры и формат ответа GigaChat не менялись.
+  `--parse-samples samples` и `--replay-failed failed_responses` выполняет
+  владелец вне агентной сессии; до его результата статусы не PASS.
+  Каталоги не читались и не создавались; живых отправок Telegram не было.
+
+### Баг-репорты, Q5, blocking и next
+
+**Баг-репорты:** дефектов в проверенной реализации SEC-8-01 не выявлено.
+
+**Q5, раунд 2 из лимита 3:** инициатор — security, finding low SEC-8-01;
+владелец решил исправить сейчас. PASS по фиксу с первой попытки раунда;
+wall-time и лимиты ролей — не передано / не измерено. Повтор
+`check-docs.sh` потребовался только после исправления собственного якоря
+в `qa.md`.
+
+**Blocking:** независимая неизменность прежних 19 методов и точный diff
+между раундами не подтверждены из-за отсутствия Git-базиса; DoD scope
+остаётся неполностью проверенным.
+**Next:** оркестратору разрешить это ограничение или получить базовую
+версию тестового файла и сверить изменения перед закрытием шага.
+
+### Закрытие ограничения раунда 2
+
+Reviewer в секции [«Шаг 8, ревью раунда 2 (SEC-8-01)»](review.md#L355-L411)
+подтвердил содержательной сверкой с DoD и прежними журналами, что тела и
+позиции прежних 19 методов сохранены: 14 методов S1 — строки 28–199 и
+202–363, пять методов раунда 1 — 366–504; семь новых методов раунда 2
+добавлены на 506–638. У reviewer вердикт APPROVE, blocking: 0. Побайтовый
+diff между раундами недоступен, но это ограничение снято проверкой по
+содержанию; повторной приёмки не требуется.
+
+**Итоговый вердикт раунда 2: PASS.** Фикс SEC-8-01 и полный набор,
+включая 245/245 тестов, прошли. Предыдущий BLOCKED остаётся в своей
+исторической секции; настоящее дополнение фиксирует его снятие.
+
+`bash scripts/check-docs.sh` — **PASS**, exit 0; вывода нет, 0 WARNING.

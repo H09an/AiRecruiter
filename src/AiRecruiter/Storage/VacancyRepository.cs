@@ -488,16 +488,39 @@ internal sealed class VacancyRepository
     }
 
     /// <summary>
-    /// Записи, готовые к повторной отправке без GigaChat: send_failed/analyzed_ok
-    /// с сохранёнными score и comment. analysis_failed не входит.
+    /// Запись для повторной отправки без GigaChat: поля сообщения и анализа
+    /// из vacancies. Link не-nullable; Score объявлен int? и не null — SQL
+    /// фильтрует score IS NOT NULL; retry-поля EmployerId,
+    /// Status, FirstSeen, AnalyzedAt, FailReason в запись не входят.
     /// </summary>
-    public IReadOnlyList<VacancyRecord> GetPendingSendRetries()
+    internal sealed record PendingSend(
+        string Link,
+        string? Title,
+        string? Company,
+        string? Salary,
+        int? Score,
+        string? Comment,
+        string? CoverLetter,
+        string? TechStack,
+        string? Experience,
+        string? Employment,
+        string? WorkFormat,
+        string? PublishedAt);
+
+    /// <summary>
+    /// Записи, готовые к повторной отправке без GigaChat: send_failed/analyzed_ok
+    /// с сохранёнными score и comment. analysis_failed не входит. NULL в
+    /// колонках experience, employment, work_format, published_at возвращается
+    /// как null; подстановку пустых строк делает отправитель.
+    /// </summary>
+    public IReadOnlyList<PendingSend> GetPendingSendRetries()
     {
         using var connection = new SqliteConnection(_connectionString);
         connection.Open();
         var rows = connection.Query(
             """
-            SELECT link,title,company,salary,score,comment,cover_letter,tech_stack,status
+            SELECT link,title,company,salary,score,comment,cover_letter,tech_stack,
+                   experience,employment,work_format,published_at
             FROM vacancies
             WHERE status IN (@SendFailed, @AnalyzedOk)
               AND score IS NOT NULL
@@ -510,20 +533,19 @@ internal sealed class VacancyRepository
                 AnalyzedOk = VacancyStatus.AnalyzedOk,
             }).AsList();
 
-        return rows.Select(row => new VacancyRecord(
+        return rows.Select(row => new PendingSend(
             Link: (string)row.link,
-            EmployerId: null,
             Title: (string?)row.title,
             Company: (string?)row.company,
             Salary: (string?)row.salary,
             Score: (int?)row.score,
-            Status: (string)row.status,
-            FirstSeen: string.Empty,
-            AnalyzedAt: null,
-            FailReason: null,
             Comment: (string?)row.comment,
             CoverLetter: (string?)row.cover_letter,
-            TechStack: (string?)row.tech_stack)).AsList();
+            TechStack: (string?)row.tech_stack,
+            Experience: (string?)row.experience,
+            Employment: (string?)row.employment,
+            WorkFormat: (string?)row.work_format,
+            PublishedAt: (string?)row.published_at)).AsList();
     }
 
     /// <summary>

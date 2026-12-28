@@ -25,7 +25,8 @@
 
 Решения: [ADR-0012](adr/0012-full-description-prompt.md),
 [ADR-0013](adr/0013-network-errors-stop-run.md),
-[ADR-0014](adr/0014-llm-calls-journal.md).
+[ADR-0014](adr/0014-llm-calls-journal.md),
+[ADR-0017](adr/0017-telegram-message-split.md).
 План шагов 4–8 — [`docs/roadmap.md`](roadmap.md), этап 3.2a.
 
 ## Оценка и фильтры
